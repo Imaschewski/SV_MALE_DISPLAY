@@ -1,0 +1,3 @@
+#include "weather_logic.h"
+#include <math.h>
+namespace svmale {const char* weather_hint(const WeatherTrend&w){if(w.tws>=34||w.gust>=43)return "WARNUNG: GALE-STAERKE ERREICHT";if(w.dp3h<=-6)return "LUFTDRUCK FAELLT SEHR SCHNELL - SEEWETTER PRUEFEN";if(w.dp3h<=-3.6f&&(w.dtws1h>=5||w.gust>=w.tws+8))return "RASCHE WETTERVERSCHLECHTERUNG MOEGLICH";if(w.dt3h<=-2&&w.dtwd1h>=30&&w.dp3h>=1.6f)return "KALTFRONT WAHRSCHEINLICH DURCHGEZOGEN";if(w.dp3h<=-1.6f&&w.dtws1h>=3&&fabs(w.dtwd1h)>=20)return "MUSTER EINER HERANNAHENDEN FRONT";if(w.dp3h<=-1.6f&&w.dtws1h>=3)return "WETTERVERSCHLECHTERUNG MOEGLICH";if(fabs(w.dp3h)<1.6f&&fabs(w.dtws1h)<2&&fabs(w.dtwd1h)<15&&fabs(w.dt3h)<1)return "WETTERLAGE WEITGEHEND STABIL";return "KEIN EINDEUTIGES WETTERMUSTER";}}
