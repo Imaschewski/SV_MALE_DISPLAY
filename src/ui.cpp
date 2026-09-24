@@ -6,6 +6,14 @@
 #include "backlight.h"
 #include "weather_logic.h"
 
+extern "C" {
+LV_FONT_DECLARE(sv_latin_18);
+LV_FONT_DECLARE(sv_latin_22);
+LV_FONT_DECLARE(sv_latin_24);
+LV_FONT_DECLARE(sv_latin_32);
+LV_FONT_DECLARE(sv_latin_48);
+}
+
 namespace svmale
 {
     constexpr int W = 1024;
@@ -54,6 +62,26 @@ namespace svmale
     static lv_obj_t *navButtons[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     static bool menu_open = true;
     static int current_page = PAGE_HOME;
+    static lv_font_t font18, font22, font24, font32, font48;
+
+    static void init_fonts()
+    {
+        font18=lv_font_montserrat_18; font18.fallback=&sv_latin_18;
+        font22=lv_font_montserrat_22; font22.fallback=&sv_latin_22;
+        font24=lv_font_montserrat_24; font24.fallback=&sv_latin_24;
+        font32=lv_font_montserrat_32; font32.fallback=&sv_latin_32;
+        font48=lv_font_montserrat_48; font48.fallback=&sv_latin_48;
+    }
+
+    static const lv_font_t *with_latin(const lv_font_t *font)
+    {
+        if(font==&lv_font_montserrat_18) return &font18;
+        if(font==&lv_font_montserrat_22) return &font22;
+        if(font==&lv_font_montserrat_24) return &font24;
+        if(font==&lv_font_montserrat_32) return &font32;
+        if(font==&lv_font_montserrat_48) return &font48;
+        return font;
+    }
 
     static void square(lv_obj_t *obj)
     {
@@ -77,7 +105,7 @@ namespace svmale
     {
         lv_obj_t *obj = lv_label_create(parent);
         lv_label_set_text(obj, text);
-        lv_obj_set_style_text_font(obj, font, LV_PART_MAIN);
+        lv_obj_set_style_text_font(obj, with_latin(font), LV_PART_MAIN);
         lv_obj_set_style_text_color(obj, lv_color_hex(color), LV_PART_MAIN);
         return obj;
     }
@@ -431,6 +459,7 @@ namespace svmale
 
     void ui_init()
     {
+        init_fonts();
         screen = lv_screen_active();
         lv_obj_set_style_bg_color(screen, lv_color_hex(COLOR_BG), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
