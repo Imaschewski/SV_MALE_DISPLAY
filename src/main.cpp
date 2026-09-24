@@ -32,14 +32,9 @@ void setup() {
 if (lvgl_port_lock(-1)) {
     Serial.println("LVGL locked");
 
-    lv_obj_set_style_bg_color(
-        lv_screen_active(),
-        lv_color_hex(0xFF0000),
-        0
-    );
+       ui_init();
 
-    lv_obj_invalidate(lv_screen_active());
-    Serial.println("RED SCREEN");
+    Serial.println("UI OK");
 
     lvgl_port_unlock();
     Serial.println("LVGL unlocked");
