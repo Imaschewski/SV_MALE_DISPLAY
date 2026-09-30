@@ -14,6 +14,8 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Hauptnavigation und Untermenü-Grundgerüst funktionieren.
 - Kacheln und Fenster sind scharfkantig.
 - Burger-Menü befindet sich links oben.
+- Das Burger-Menü kann ein- und ausgeblendet werden; die Hauptfläche nutzt den freien Bereich links.
+- Die rechte HOME-Instrumentenleiste funktioniert als nach rechts ausfahrbare Schublade und wurde auf Hardware getestet und akzeptiert.
 - GPS, N2K und HALMET sind in der Statusleiste sichtbar; offline wird grau dargestellt.
 - Latin-Sonderzeichen funktionieren jetzt sichtbar auf Hardware: insbesondere `é`, `ä`, `ü`.
 - ASCII bleibt im bisherigen LVGL-Montserrat-Stil.
@@ -21,8 +23,8 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 
 ## Aktueller Git-Anker
 
-- Commit: `b20b21b`
-- Nachricht: `Add Latin-1 font support`
+- Commit: `3f22ebc`
+- Nachricht: `Add right-side instrument drawer`
 - Dieser Commit ist die verbindliche Ausgangsbasis für die nächste Änderung.
 
 ## Relevante frühere Git-Anker
@@ -32,17 +34,12 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 
 ## Verbindliche nächste Iteration
 
-Nur Punkt 2 umsetzen:
+Nur das HOME-Layout ändern:
 
-- Beim Ausblenden des Burger-Menüs muss der freie linke Bereich dem Hauptfenster zugeschlagen werden.
-- Beim Einblenden des Burger-Menüs muss das Hauptfenster wieder rechts neben der 144-px-Navigation beginnen.
-- Keine Änderung an rechter Instrumentenschublade, HOME-Inhalten, GPS-Darstellung, Fonts, Hardwaretreibern oder Untermenüs in derselben Iteration.
-
-## Noch offene spätere Aufgaben
-
-1. Rechte HOME-Kacheln als Schublade nach rechts ein- und ausfahren.
-2. HOME-Kopfzeile: `SV Malé   DJ 5057`.
-3. Darunter GPS-Koordinaten maximal groß; bei fehlenden Daten Striche.
+- Erste Zeile: `SV Malé     call sign DJ5057`.
+- Darunter Latitude zuerst, danach Longitude.
+- Koordinaten so groß wie möglich ohne Abschneiden anzeigen.
+- `m.n2k` entscheidet über die Verfügbarkeit; bei `false` beide Koordinaten als Striche anzeigen.
 
 ## Geschützte Dateien
 
