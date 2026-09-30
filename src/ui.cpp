@@ -248,14 +248,13 @@ namespace svmale
     static void show_home()
     {
         clear_page(true);
-        lv_obj_t *name = mklabel(mainc, "SV Malé", &lv_font_montserrat_32);
-        lv_obj_set_pos(name, 24, 70);
-        lv_obj_t *call = mklabel(mainc, "DJ5057", &lv_font_montserrat_24, COLOR_MUTED);
-        lv_obj_set_pos(call, 24, 135);
-        latL = mklabel(mainc, "GPS NICHT VERFÜGBAR", &lv_font_montserrat_32);
-        lv_obj_set_pos(latL, 24, 225);
-        lonL = mklabel(mainc, "", &lv_font_montserrat_32);
-        lv_obj_set_pos(lonL, 24, 280);
+        lv_obj_t *name = mklabel(mainc, "SV Malé     call sign DJ5057",
+                                 &lv_font_montserrat_48);
+        lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 24);
+        latL = mklabel(mainc, "--°--.---' -,", &lv_font_montserrat_48);
+        lv_obj_align(latL, LV_ALIGN_TOP_MID, 0, 220);
+        lonL = mklabel(mainc, "---°--.---' -", &lv_font_montserrat_48);
+        lv_obj_align(lonL, LV_ALIGN_TOP_MID, 0, 300);
         lv_obj_t *hint = mklabel(mainc,
                                 "GPS-Anzeige wird alle 30 Sekunden aktualisiert",
                                 &lv_font_montserrat_18, COLOR_MUTED);
@@ -569,15 +568,17 @@ namespace svmale
 
         if (current_page == PAGE_HOME && latL != nullptr && lonL != nullptr)
         {
-            if (m.gps)
+            if (m.n2k)
             {
-                lv_label_set_text(latL, m.lat);
+                char latitude[sizeof(m.lat) + 2];
+                snprintf(latitude, sizeof(latitude), "%s,", m.lat);
+                lv_label_set_text(latL, latitude);
                 lv_label_set_text(lonL, m.lon);
             }
             else
             {
-                lv_label_set_text(latL, "GPS NICHT VERFÜGBAR");
-                lv_label_set_text(lonL, "");
+                lv_label_set_text(latL, "--°--.---' -,");
+                lv_label_set_text(lonL, "---°--.---' -");
             }
         }
 
