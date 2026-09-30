@@ -27,6 +27,7 @@ namespace svmale
     constexpr int HOME_W = 706;
     constexpr int RIGHT_X = 850;
     constexpr int RIGHT_W = 174;
+    constexpr int DRAWER_HANDLE_W = 36;
 
     constexpr uint32_t COLOR_BG = 0x071018;
     constexpr uint32_t COLOR_PANEL = 0x0D1B24;
@@ -58,9 +59,12 @@ namespace svmale
     static lv_obj_t *halmetStatusL = nullptr;
     static lv_obj_t *latL = nullptr;
     static lv_obj_t *lonL = nullptr;
+    static lv_obj_t *drawerToggle = nullptr;
+    static lv_obj_t *drawerToggleLabel = nullptr;
     static lv_obj_t *rightValueL[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *navButtons[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     static bool menu_open = true;
+    static bool right_open = true;
     static int current_page = PAGE_HOME;
     static lv_font_t font18, font22, font24, font32, font48;
 
@@ -143,10 +147,19 @@ namespace svmale
     static void set_menu_visible(bool visible)
     {
         menu_open = visible;
+        const int right = current_page == PAGE_HOME ? lv_obj_get_x(rightc) : W;
         if (visible)
+        {
             lv_obj_clear_flag(menu, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_x(mainc, CONTENT_X);
+            lv_obj_set_width(mainc, right - CONTENT_X);
+        }
         else
+        {
             lv_obj_add_flag(menu, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_x(mainc, 0);
+            lv_obj_set_width(mainc, right);
+        }
     }
 
     static void toggle_menu(lv_event_t *)
@@ -154,15 +167,61 @@ namespace svmale
         set_menu_visible(!menu_open);
     }
 
+    static void drawer_anim_x(void *obj, int32_t x)
+    {
+        lv_obj_set_x(static_cast<lv_obj_t *>(obj), x);
+        if (current_page == PAGE_HOME)
+        {
+            const int left = menu_open ? CONTENT_X : 0;
+            lv_obj_set_width(mainc, x - left);
+        }
+    }
+
+    static void update_drawer_control()
+    {
+        if (drawerToggleLabel != nullptr)
+            lv_label_set_text(drawerToggleLabel, right_open ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
+    }
+
+    static void toggle_drawer(lv_event_t *)
+    {
+        right_open = !right_open;
+        update_drawer_control();
+
+        lv_anim_del(rightc, drawer_anim_x);
+        lv_anim_t animation;
+        lv_anim_init(&animation);
+        lv_anim_set_var(&animation, rightc);
+        lv_anim_set_values(&animation, lv_obj_get_x(rightc),
+                           right_open ? RIGHT_X : W - DRAWER_HANDLE_W);
+        lv_anim_set_time(&animation, 220);
+        lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
+        lv_anim_set_exec_cb(&animation, drawer_anim_x);
+        lv_anim_start(&animation);
+    }
+
     static void clear_page(bool show_right)
     {
         lv_obj_clean(mainc);
-        lv_obj_set_pos(mainc, CONTENT_X, CONTENT_Y);
-        lv_obj_set_size(mainc, show_right ? HOME_W : CONTENT_W, CONTENT_H);
+        const int left = menu_open ? CONTENT_X : 0;
+        const int right = show_right
+                              ? (right_open ? RIGHT_X : W - DRAWER_HANDLE_W)
+                              : W;
+        lv_obj_set_pos(mainc, left, CONTENT_Y);
+        lv_obj_set_size(mainc, right - left, CONTENT_H);
         if (show_right)
+        {
+            lv_anim_del(rightc, drawer_anim_x);
+            lv_obj_set_x(rightc, right);
             lv_obj_clear_flag(rightc, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(drawerToggle, LV_OBJ_FLAG_HIDDEN);
+            update_drawer_control();
+        }
         else
+        {
             lv_obj_add_flag(rightc, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(drawerToggle, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
     static void page_title(const char *text)
@@ -410,6 +469,27 @@ namespace svmale
             lv_obj_set_pos(name, 12, 10);
             rightValueL[i] = mklabel(box, values[i], &lv_font_montserrat_32);
             lv_obj_align(rightValueL[i], LV_ALIGN_CENTER, 0, 12);
+        }
+
+        drawerToggle = mkbutton(screen, LV_SYMBOL_RIGHT,
+                                W - DRAWER_HANDLE_W,
+                                CONTENT_Y + (CONTENT_H - 88) / 2,
+                                DRAWER_HANDLE_W, 88,
+                                toggle_drawer);
+        drawerToggleLabel = lv_obj_get_child(drawerToggle, 0);
+        lv_obj_align(drawerToggleLabel, LV_ALIGN_CENTER, 0, 16);
+        update_drawer_control();
+
+        for (int i = 0; i < 3; ++i)
+        {
+            lv_obj_t *grip = lv_obj_create(drawerToggle);
+            lv_obj_set_pos(grip, 11, 14 + i * 8);
+            lv_obj_set_size(grip, 14, 2);
+            lv_obj_set_style_bg_color(grip, lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(grip, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(grip, 0, LV_PART_MAIN);
+            square(grip);
+            lv_obj_clear_flag(grip, LV_OBJ_FLAG_SCROLLABLE);
         }
     }
 
