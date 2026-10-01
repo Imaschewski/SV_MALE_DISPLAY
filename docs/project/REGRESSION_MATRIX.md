@@ -11,6 +11,11 @@ Entries are planned until implemented and run. A planned check is not a passing 
 | HOME coordinates (AF-008) | With N2K true, verify latitude then longitude; with N2K false, verify both placeholder strings | Verify coordinate legibility | Planned. |
 | Status indicators (AF-005) | Deterministic GPS/N2K/HALMET online/offline state mapping | Verify offline gray appearance | Planned. |
 | Weather hints | PlatformIO Unity cases for every `weather_hint` outcome and gale thresholds | Not required for pure logic | Suite configured; local run blocked by unavailable `gcc`/`g++`; run in GitHub Actions. |
+| AppModel value metadata (D-012/D-013) | Verify validity-gated access, unit/source metadata, synthetic versus UART source, timestamps/age, and invalid zero rejection | Not required for pure logic | Stage A suite added; local execution depends on native host compiler. |
+| Application catalogue (D-014-D-018) | Verify each catalogue ID, ownership, transport/origin separation, canonical unit, invalid/stale presentation, and OPEN constraints are documented | Not required for pure logic | Documentation contract; tests follow when implementation is separately approved. |
+| Central unit conversion (D-015) | Conversion tests for every approved canonical-to-display unit mapping | Visual formatting review | Planned; do not duplicate conversion in page code. |
+| HistoryStore bounds (D-017) | Empty/full/overflow and fixed-capacity retention tests | Verify plotted history | Planned; capacities/rates remain OPEN. |
+| AlarmViewModel (D-018) | Read-only mirror, HALMET sequence/revision, acknowledgement request does not mutate local state, UART loss does not clear view | Alarm display review without horn actuation | Planned; alarm protocol details remain OPEN. |
 | Synthetic datasets | Deterministic expected samples and bounds | Not required for pure logic | Planned. |
 | History bounds | Empty, minimum, maximum, and overflow/retention cases | Not required for pure logic | Planned. |
 | Persistent settings validation | Valid, invalid, missing, and boundary values | Verify persistence on target if storage is added | Planned. |

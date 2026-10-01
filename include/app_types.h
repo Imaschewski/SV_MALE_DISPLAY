@@ -5,5 +5,51 @@ enum class Alarm:uint8_t{Fire=0,Oil=1,Exhaust=2,EngineTemp=3,Bilge=4,None=255};
 enum class Page:uint8_t{Home,Charts,Weather,Tanks,Engine,Settings,System};
 enum class BacklightMode:uint8_t{Off,On,Auto};
 enum class ThemeMode:uint8_t{Auto,Day,Night};
+enum class ValueValidity:uint8_t{Unknown,Valid,Invalid,Stale,Unavailable};
+enum class ValueSource:uint8_t{Unknown,Synthetic,UartApplication};
+enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius};
+struct ValueMetadata{
+	ValueUnit unit;
+	ValueValidity validity;
+	ValueSource source;
+	uint64_t timestamp_ms;
+	bool has_timestamp;
+	ValueMetadata():unit(ValueUnit::Unspecified),validity(ValueValidity::Unavailable),source(ValueSource::Unknown),timestamp_ms(0),has_timestamp(false){}
+	ValueMetadata(ValueUnit value_unit,ValueValidity value_validity,ValueSource value_source,uint64_t value_timestamp_ms,bool value_has_timestamp):unit(value_unit),validity(value_validity),source(value_source),timestamp_ms(value_timestamp_ms),has_timestamp(value_has_timestamp){}
+};
+template<typename T>
+class AppValue{
+public:
+	AppValue():value_{},metadata_(){}
+	AppValue(const T& value,const ValueMetadata& metadata):value_(value),metadata_(metadata){}
+	bool available()const{return metadata_.validity==ValueValidity::Valid&&metadata_.unit!=ValueUnit::Unspecified&&metadata_.source!=ValueSource::Unknown&&metadata_.has_timestamp;}
+	bool try_get(T& value)const{if(!available())return false;value=value_;return true;}
+	const ValueMetadata& metadata()const{return metadata_;}
+	bool age_ms(uint64_t now_ms,uint64_t& age)const{if(!metadata_.has_timestamp||now_ms<metadata_.timestamp_ms)return false;age=now_ms-metadata_.timestamp_ms;return true;}
+private:
+	T value_;
+	ValueMetadata metadata_;
+};
+struct TimeOfDay{uint8_t hours;uint8_t minutes;};
+struct GeoPosition{float latitude_degrees;float longitude_degrees;};
+struct AppModel{
+	AppValue<TimeOfDay> time;
+	AppValue<GeoPosition> position;
+	AppValue<float> sog_knots;
+	AppValue<float> depth_meters;
+	AppValue<float> wind_speed_knots;
+	AppValue<float> wind_gust_knots;
+	AppValue<float> true_wind_angle_degrees;
+	AppValue<float> true_wind_direction_degrees;
+	AppValue<float> engine_rpm;
+	AppValue<float> engine_hours;
+	AppValue<float> diesel_percent;
+	AppValue<float> diesel_liters;
+	AppValue<float> freshwater_percent;
+	AppValue<float> freshwater_liters;
+	AppValue<float> pressure_hectopascals;
+	AppValue<float> outside_temperature_celsius;
+	AppValue<float> humidity_percent;
+};
 struct Model{char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";float tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,rpm=0,hours=0;uint8_t active=0,muted=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false;char halmet_fw[12]="--";};
 }

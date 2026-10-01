@@ -8,6 +8,12 @@
 - Target: Waveshare ESP32-S3-Touch-LCD-7B, 1024 x 600, LVGL 9.2.2; PlatformIO environment: `waveshare_7b`.
 - The requirements snapshot is historical input, not proof that every listed behavior is implemented or accepted.
 
+## Accepted System Architecture (D-011)
+
+Hat Labs HALMET is the system controller and runs a separate firmware project from the Waveshare ESP32-S3-Touch-LCD-7B HMI (1024 x 600). Accepted flow: local sensors and NMEA 2000 feed HALMET; HALMET sends application-level UART data to Display. Display is HMI-only and sends user commands to HALMET. It owns no acquisition, CAN/NMEA 2000, sensor conversion/calibration, alarm authority/state/history, horn control, or safety-critical persistence. HALMET remains operational if UART or Display fails.
+
+See `ARCHITECTURE.md` for ownership and development order, and `DATA_SOURCES.md` for the application-value contract. UART hardware/protocol parameters remain open until the application data catalogue is stable; do not invent values.
+
 ## Active Work
 
 - Phase 1: create and review project-memory documents on a feature branch.
