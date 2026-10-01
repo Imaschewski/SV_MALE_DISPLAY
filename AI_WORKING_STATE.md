@@ -20,26 +20,29 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Latin-Sonderzeichen funktionieren jetzt sichtbar auf Hardware: insbesondere `é`, `ä`, `ü`.
 - ASCII bleibt im bisherigen LVGL-Montserrat-Stil.
 - Zusätzliche Sonderzeichen kommen über `src/sv_latin_fonts.c`.
+- Die aktuelle MOTOR-Seite zeigt Drehzahl/Maschinenstunden, Dieseltank und weitere Motordaten als Platzhalter und ist auf Hardware akzeptiert.
 
 ## Aktueller Git-Anker
 
-- Commit: `3f22ebc`
-- Nachricht: `Add right-side instrument drawer`
-- Dieser Commit ist die verbindliche Ausgangsbasis für die nächste Änderung.
+- Commit: `7d1702e`
+- Nachricht: `Update HOME layout and N2K coordinate display`
+- Dieser Commit ist hardware-accepted und die verbindliche Projektbasis.
+- `3f22ebc` bleibt als früherer, supersedierter Git-Anker in der Historie erhalten.
 
 ## Relevante frühere Git-Anker
 
+- `3f22ebc` – Add right-side instrument drawer (frühere Basis, durch `7d1702e` supersediert)
 - `21aeb0f` – UI navigation and submenu framework
 - `b20b21b` – Add Latin-1 font support
 
-## Verbindliche nächste Iteration
-
-Nur das HOME-Layout ändern:
+## Akzeptierter HOME-Stand in `7d1702e`
 
 - Erste Zeile: `SV Malé     call sign DJ5057`.
 - Darunter Latitude zuerst, danach Longitude.
 - Koordinaten so groß wie möglich ohne Abschneiden anzeigen.
 - `m.n2k` entscheidet über die Verfügbarkeit; bei `false` beide Koordinaten als Striche anzeigen.
+
+Diese HOME-Anforderungen sind im akzeptierten Baseline-Commit umgesetzt; sie sind keine offene nächste Iteration.
 
 ## Geschützte Dateien
 

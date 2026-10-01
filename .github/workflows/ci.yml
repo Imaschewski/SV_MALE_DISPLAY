@@ -1,0 +1,68 @@
+name: Project validation
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Waveshare firmware build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install PlatformIO
+        run: python -m pip install platformio
+      - name: Build waveshare_7b
+        run: pio run -e waveshare_7b
+
+  native-tests:
+    name: Native unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install PlatformIO
+        run: python -m pip install platformio
+      - name: Run native tests
+        run: pio test -e native
+
+  project-policy:
+    name: Project memory and regression policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate decisions, baseline, protected paths, and memory updates
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          base_ref="$PR_BASE"
+          if [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref^{commit}" >/dev/null 2>&1; then
+            base_ref="$PUSH_BASE"
+          fi
+          if [ -z "$base_ref" ] || [[ "$base_ref" =~ ^0+$ ]]; then
+            base_ref="$(git merge-base origin/master HEAD)"
+          fi
+          python scripts/check-decisions.py --base-ref "$base_ref"
+      - name: Validate accepted-feature regression coverage
+        run: python scripts/check-regressions.py
+      - name: Validate shell script syntax
+        run: bash -n scripts/project-check.sh scripts/create-checkpoint.sh
