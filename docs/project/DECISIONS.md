@@ -22,6 +22,7 @@ Use stable IDs. New decisions supersede earlier ones explicitly; do not erase th
 | D-016 | 2026-10-01 | `DATA_CATALOGUE.md` is the authoritative application-field contract, including ownership, source, units, validity presentation, editability, history, and synthetic coverage. | Accepted; unsupported ranges, rates, mappings, capacities, formats, and timeouts remain OPEN. |
 | D-017 | 2026-10-01 | Time-series data is held in a centralized bounded `HistoryStore` with fixed-capacity storage and no cyclic heap allocation. | Accepted; capacities, sampling rates, and retention remain OPEN. |
 | D-018 | 2026-10-01 | Alarm display data uses a separate read-only `AlarmViewModel`; HALMET remains the sole alarm authority. Display acknowledgement is only a command request and cannot change or terminate alarm state locally. | Accepted; alarm enums, sequencing, and command result details remain OPEN. |
+| D-019 | 2026-10-02 | Accept a flat burger menu with mandatory entries in this order: HOME, MOTOR, TANKS, WETTER, GRAPHEN, ALARME, SETUP. All entries are visible together when the menu is shown; HOME is selected after startup; selecting a page does not hide the menu. Preserve the top-left burger button, existing hide/show behavior, and content-area resizing. No per-entry icons are required. | Current accepted product requirement; specification in `BURGER_MENU_SPEC.md`. Firmware implementation and hardware acceptance are not implied. |
 
 ## Supersession Record
 

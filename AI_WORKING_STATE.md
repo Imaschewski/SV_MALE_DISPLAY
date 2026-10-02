@@ -20,7 +20,16 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Latin-Sonderzeichen funktionieren jetzt sichtbar auf Hardware: insbesondere `é`, `ä`, `ü`.
 - ASCII bleibt im bisherigen LVGL-Montserrat-Stil.
 - Zusätzliche Sonderzeichen kommen über `src/sv_latin_fonts.c`.
-- Die aktuelle MOTOR-Seite zeigt Drehzahl/Maschinenstunden, Dieseltank und weitere Motordaten als Platzhalter und ist auf Hardware akzeptiert.
+- Auf der hardwarebestätigten Basis `7d1702e` zeigt MOTOR Drehzahl/Maschinenstunden, Dieseltank und weitere Motordaten als akzeptierte Platzhalter.
+
+## Hardware-Meilenstein 2026-10-02
+
+- Current iteration: `HARDWARE_ACCEPTED`.
+- Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
+- Der deterministische `SyntheticDataProvider` zeigt orange TESTDATEN auf HOME, MOTOR und TANKS.
+- Start, sichtbare Synthetic-Daten und Menüwechsel zwischen Seiten wurden vom Nutzer auf Hardware bestätigt; Menüwechsel verursachen keinen Neustart mehr.
+- Die Synthetic-Abdeckung weiterer vorgesehener Seiten ist unvollständig; siehe `docs/project/KNOWN_BUGS.md`.
+- Keine HALMET-, UART- oder NMEA-2000-Integration begonnen.
 
 ## Aktueller Git-Anker
 

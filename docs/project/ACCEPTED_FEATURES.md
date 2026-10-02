@@ -13,6 +13,10 @@ Acceptance here means hardware acceptance recorded by the user or in the migrate
 | AF-007 | Current MOTOR page and its displayed behavior, unchanged. | User-confirmed hardware acceptance of `7d1702e`. | Characterize exact page title, panel labels/placeholders, and geometry. |
 | AF-008 | Current HOME title/call sign and N2K-gated coordinate display at the accepted baseline. | User-confirmed hardware acceptance of `7d1702e`; source implementation in that baseline. | Deterministic model-to-label checks for N2K true/false and HOME geometry. |
 
+## Hardware-Verified Synthetic Data Milestone
+
+On 2026-10-02, the user confirmed `ACCEPTED ON HARDWARE`: the deterministic SyntheticDataProvider displays orange `TESTDATEN` values on HOME, MOTOR, and TANKS; startup and menu page switching are stable while updates continue. This is a hardware-verified milestone for those pages only. Broader synthetic coverage remains incomplete (KB-003). No HALMET, UART, or NMEA 2000 integration is included.
+
 ## MOTOR Characterization
 
 At `7d1702e`, the MOTOR page is titled `MOTOR` and displays three panels:

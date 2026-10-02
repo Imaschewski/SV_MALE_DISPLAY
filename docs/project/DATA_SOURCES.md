@@ -6,6 +6,10 @@ This contract is part of accepted architecture decisions D-011 through D-018. Th
 
 Local sensor readings and data received from NMEA 2000 are acquired and interpreted by HALMET. HALMET generates application-level values and sends them over UART. Display consumes those messages only. NMEA 2000/CAN, PGNs, sensor buses, and HALMET internals are not Display data sources.
 
+## UTC and Position-Based Local Time
+
+UTC is expected as the HALMET-owned `system.utc_time` application value (UTC Unix milliseconds); the Display does not read NMEA 2000 directly. The current firmware has no active UTC-time input path, so the status bar keeps UTC date/time as placeholders until that application value is supplied. Position-based local time additionally requires a coordinate-to-IANA-time-zone resolver with geographic boundary data and time-zone rules including daylight-saving transitions. No such resolver or data set is currently included; local time remains a placeholder until this component is selected and integrated.
+
 ## Required Value Metadata (D-013, D-014, D-016)
 
 Every displayed application value in `AppModel` carries the catalogue semantic field ID, value, canonical unit, validity (`Unavailable`, `Valid`, `Stale`, `Error`), transport (`Unknown`, `Local`, `UART`), origin (`Unknown`, `Real`, `Synthetic`, `Replay`), source timestamp, local receive timestamp, and optional quality/error code.

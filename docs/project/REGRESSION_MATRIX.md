@@ -6,6 +6,7 @@ Entries are planned until implemented and run. A planned check is not a passing 
 | --- | --- | --- | --- |
 | Waveshare 7B firmware compatibility | `pio run -e waveshare_7b` | Boot/display smoke check | Existing build command; repeat per phase as required. |
 | Navigation and all pages | Page-state and rectangle geometry for every page with navigation visible and hidden | Verify screen appearance | Planned. |
+| Burger menu (D-019) | Assert the seven mandatory entries in exact order, flat hierarchy, simultaneous visibility when shown, HOME selected after startup, and page selection does not hide the menu | Verify top-left toggle, existing hide/show behavior, and content-area resizing remain unchanged | Planned; requirement in `BURGER_MENU_SPEC.md`. |
 | HOME drawer and navigation | HOME geometry for drawer visible/hidden crossed with navigation visible/hidden (all four combinations) | Verify drawer movement/appearance | Planned. |
 | MOTOR page (AF-007) | Assert page title, three panel labels, exact placeholder strings, and accepted panel rectangles | Compare with accepted `7d1702e` behavior | Planned; preserve placeholders and layout. |
 | HOME coordinates (AF-008) | With N2K true, verify latitude then longitude; with N2K false, verify both placeholder strings | Verify coordinate legibility | Planned. |

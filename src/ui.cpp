@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "ui.h"
 #include "backlight.h"
@@ -20,6 +21,7 @@ namespace svmale
     constexpr int H = 600;
     constexpr int TOP = 56;
     constexpr int NAV = 144;
+    constexpr int NAV_ITEMS = 7;
     constexpr int CONTENT_X = 144;
     constexpr int CONTENT_Y = 56;
     constexpr int CONTENT_W = 880;
@@ -36,15 +38,18 @@ namespace svmale
     constexpr uint32_t COLOR_TEXT = 0xF5F8FA;
     constexpr uint32_t COLOR_MUTED = 0x66747D;
     constexpr uint32_t COLOR_ACTIVE = 0x103A55;
+    constexpr uint32_t COLOR_ONLINE = 0x31C76A;
+    constexpr uint32_t COLOR_TEST_DATA = 0xF2A03D;
 
     enum PageId
     {
         PAGE_HOME = 0,
         PAGE_MOTOR,
         PAGE_TANKS,
+        PAGE_WEATHER,
         PAGE_GRAPHS,
         PAGE_ALARMS,
-        PAGE_SETTINGS
+        PAGE_SETUP
     };
 
     static Model m;
@@ -53,16 +58,30 @@ namespace svmale
     static lv_obj_t *rightc = nullptr;
     static lv_obj_t *menu = nullptr;
     static lv_obj_t *alarmc = nullptr;
-    static lv_obj_t *timeL = nullptr;
-    static lv_obj_t *gpsStatusL = nullptr;
-    static lv_obj_t *n2kStatusL = nullptr;
-    static lv_obj_t *halmetStatusL = nullptr;
+    static lv_obj_t *dateL = nullptr;
+    static lv_obj_t *utcTimeL = nullptr;
+    static lv_obj_t *localTimeL = nullptr;
+    static lv_obj_t *testDataL = nullptr;
+    static lv_obj_t *gpsStatusIcon = nullptr;
+    static lv_obj_t *halmetStatusRing = nullptr;
+    static lv_obj_t *halmetStatusLines[4] = {nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *n2kStatusLines[3] = {nullptr, nullptr, nullptr};
+    static lv_obj_t *n2kStatusNodes[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *latL = nullptr;
     static lv_obj_t *lonL = nullptr;
     static lv_obj_t *drawerToggle = nullptr;
     static lv_obj_t *drawerToggleLabel = nullptr;
     static lv_obj_t *rightValueL[4] = {nullptr, nullptr, nullptr, nullptr};
-    static lv_obj_t *navButtons[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *motorRpmHoursL = nullptr;
+    static lv_obj_t *motorTankL = nullptr;
+    static lv_obj_t *motorOtherL = nullptr;
+    static lv_obj_t *dieselTankL = nullptr;
+    static lv_obj_t *freshwaterTankL = nullptr;
+    static lv_obj_t *graphBody = nullptr;
+    static lv_obj_t *alarmBody = nullptr;
+    static lv_obj_t *settingsBody = nullptr;
+    static lv_obj_t *navButtons[NAV_ITEMS] = {
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     static bool menu_open = true;
     static bool right_open = true;
     static int current_page = PAGE_HOME;
@@ -136,12 +155,55 @@ namespace svmale
         return btn;
     }
 
-    static void set_status(lv_obj_t *label, const char *online, const char *offline, bool active)
+    static void update_status_indicators()
     {
-        lv_label_set_text(label, active ? online : offline);
-        lv_obj_set_style_text_color(label,
-                                    lv_color_hex(active ? COLOR_TEXT : COLOR_MUTED),
-                                    LV_PART_MAIN);
+        const lv_color_t gps_color = lv_color_hex(m.gps ? COLOR_ONLINE : COLOR_MUTED);
+        const lv_color_t n2k_color = lv_color_hex(m.n2k ? COLOR_ONLINE : COLOR_MUTED);
+        const lv_color_t halmet_color = lv_color_hex(m.halmet ? COLOR_ONLINE : COLOR_MUTED);
+
+        lv_obj_set_style_text_color(gpsStatusIcon, gps_color, LV_PART_MAIN);
+        for (int i = 0; i < 3; ++i)
+            lv_obj_set_style_line_color(n2kStatusLines[i], n2k_color, LV_PART_MAIN);
+        for (int i = 0; i < 4; ++i)
+            lv_obj_set_style_bg_color(n2kStatusNodes[i], n2k_color, LV_PART_MAIN);
+        lv_obj_set_style_border_color(halmetStatusRing, halmet_color, LV_PART_MAIN);
+        for (int i = 0; i < 4; ++i)
+            lv_obj_set_style_line_color(halmetStatusLines[i], halmet_color, LV_PART_MAIN);
+    }
+
+    static void update_time_display()
+    {
+        char date_text[9] = "--.--.--";
+        char utc_clock[6] = "--:--";
+        char utc_text[10] = "UTC --:--";
+        bool utc_valid = false;
+
+        if (m.utc_time_valid)
+        {
+            const time_t utc_seconds = static_cast<time_t>(m.utc_timestamp_ms / 1000);
+            struct tm utc_parts = {};
+            if (gmtime_r(&utc_seconds, &utc_parts) != nullptr &&
+                strftime(date_text, sizeof(date_text), "%d.%m.%y", &utc_parts) == 8 &&
+                strftime(utc_clock, sizeof(utc_clock), "%H:%M", &utc_parts) == 5)
+            {
+                snprintf(utc_text, sizeof(utc_text), "UTC %s", utc_clock);
+                utc_valid = true;
+            }
+            else
+            {
+                snprintf(date_text, sizeof(date_text), "--.--.--");
+                snprintf(utc_clock, sizeof(utc_clock), "--:--");
+                snprintf(utc_text, sizeof(utc_text), "UTC --:--");
+            }
+        }
+
+        const bool local_valid = m.position_valid && m.local_time_valid;
+        lv_label_set_text(dateL, date_text);
+        lv_label_set_text(utcTimeL, utc_text);
+        lv_label_set_text(localTimeL, local_valid ? m.local_time : "--:--");
+        lv_obj_set_style_text_color(dateL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(utcTimeL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(localTimeL, local_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
     }
 
     static void set_menu_visible(bool visible)
@@ -202,6 +264,16 @@ namespace svmale
 
     static void clear_page(bool show_right)
     {
+        latL = nullptr;
+        lonL = nullptr;
+        motorRpmHoursL = nullptr;
+        motorTankL = nullptr;
+        motorOtherL = nullptr;
+        dieselTankL = nullptr;
+        freshwaterTankL = nullptr;
+        graphBody = nullptr;
+        alarmBody = nullptr;
+        settingsBody = nullptr;
         lv_obj_clean(mainc);
         const int left = menu_open ? CONTENT_X : 0;
         const int right = show_right
@@ -231,7 +303,8 @@ namespace svmale
     }
 
     static lv_obj_t *info_panel(int x, int y, int w, int h,
-                                const char *title, const char *value)
+                                const char *title, const char *value,
+                                lv_obj_t **value_label = nullptr)
     {
         lv_obj_t *panel = lv_obj_create(mainc);
         lv_obj_set_pos(panel, x, y);
@@ -242,7 +315,83 @@ namespace svmale
         lv_obj_t *val = mklabel(panel, value, &lv_font_montserrat_32);
         lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align(val, LV_ALIGN_CENTER, 0, 12);
+        if (value_label != nullptr)
+            *value_label = val;
         return panel;
+    }
+
+    static void update_page_values()
+    {
+        const lv_color_t value_color = lv_color_hex(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        if (latL != nullptr && lonL != nullptr && (m.n2k || m.synthetic_data))
+        {
+            char latitude[sizeof(m.lat) + 2];
+            snprintf(latitude, sizeof(latitude), "%s,", m.lat);
+            lv_label_set_text(latL, latitude);
+            lv_label_set_text(lonL, m.lon);
+            lv_obj_set_style_text_color(latL, value_color, LV_PART_MAIN);
+            lv_obj_set_style_text_color(lonL, value_color, LV_PART_MAIN);
+        }
+
+        char value_text[48];
+        if (current_page == PAGE_HOME)
+        {
+            if (rightValueL[0] != nullptr)
+            {
+                snprintf(value_text, sizeof(value_text), "%.1f kn", m.sog);
+                lv_label_set_text(rightValueL[0], value_text);
+                lv_obj_set_style_text_color(rightValueL[0], value_color, LV_PART_MAIN);
+            }
+            if (rightValueL[1] != nullptr)
+            {
+                snprintf(value_text, sizeof(value_text), "%.1f m", m.depth);
+                lv_label_set_text(rightValueL[1], value_text);
+                lv_obj_set_style_text_color(rightValueL[1], value_color, LV_PART_MAIN);
+            }
+            if (rightValueL[2] != nullptr)
+            {
+                snprintf(value_text, sizeof(value_text), "%.1f kn", m.tws);
+                lv_label_set_text(rightValueL[2], value_text);
+                lv_obj_set_style_text_color(rightValueL[2], value_color, LV_PART_MAIN);
+            }
+            if (rightValueL[3] != nullptr)
+            {
+                snprintf(value_text, sizeof(value_text), "%.0f°", m.twd);
+                lv_label_set_text(rightValueL[3], value_text);
+                lv_obj_set_style_text_color(rightValueL[3], value_color, LV_PART_MAIN);
+            }
+        }
+        if (motorRpmHoursL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "%.0f rpm\n%.1f h", m.rpm, m.hours);
+            lv_label_set_text(motorRpmHoursL, value_text);
+            lv_obj_set_style_text_color(motorRpmHoursL, value_color, LV_PART_MAIN);
+        }
+        if (motorTankL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.diesel_percent, m.diesel);
+            lv_label_set_text(motorTankL, value_text);
+            lv_obj_set_style_text_color(motorTankL, value_color, LV_PART_MAIN);
+        }
+        if (motorOtherL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "ABGAS %.0f°C\nAUSSEN %.1f°C",
+                     m.exhaust_temperature, m.outside);
+            lv_label_set_text(motorOtherL, value_text);
+            lv_obj_set_style_text_color(motorOtherL, value_color, LV_PART_MAIN);
+        }
+        if (dieselTankL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.diesel_percent, m.diesel);
+            lv_label_set_text(dieselTankL, value_text);
+            lv_obj_set_style_text_color(dieselTankL, value_color, LV_PART_MAIN);
+        }
+        if (freshwaterTankL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.fresh_percent, m.fresh);
+            lv_label_set_text(freshwaterTankL, value_text);
+            lv_obj_set_style_text_color(freshwaterTankL, value_color, LV_PART_MAIN);
+        }
     }
 
     static void show_home()
@@ -259,26 +408,34 @@ namespace svmale
                                 "GPS-Anzeige wird alle 30 Sekunden aktualisiert",
                                 &lv_font_montserrat_18, COLOR_MUTED);
         lv_obj_set_pos(hint, 24, 490);
+        update_page_values();
     }
 
     static void show_motor()
     {
         clear_page(false);
         page_title("MOTOR");
-        info_panel(24, 70, 390, 350, "DREHZAHL / MASCHINENSTUNDEN", "---- rpm\n---.- h");
-        info_panel(450, 70, 390, 170, "DIESELTANK", "-- %\n-- l");
-        info_panel(450, 260, 390, 160, "WEITERE MOTORDATEN", "NICHT VERFÜGBAR");
+        info_panel(24, 70, 390, 350, "DREHZAHL / MASCHINENSTUNDEN", "---- rpm\n---.- h", &motorRpmHoursL);
+        info_panel(450, 70, 390, 170, "DIESELTANK", "-- %\n-- l", &motorTankL);
+        info_panel(450, 260, 390, 160, "WEITERE MOTORDATEN", "NICHT VERFÜGBAR", &motorOtherL);
+        update_page_values();
     }
 
     static void show_tanks()
     {
         clear_page(false);
         page_title("TANKSTÄNDE");
-        info_panel(110, 85, 270, 390, "DIESEL", "-- %\n-- l");
-        info_panel(500, 85, 270, 390, "FRISCHWASSER", "-- %\n-- l");
+        info_panel(110, 85, 270, 390, "DIESEL", "-- %\n-- l", &dieselTankL);
+        info_panel(500, 85, 270, 390, "FRISCHWASSER", "-- %\n-- l", &freshwaterTankL);
+        update_page_values();
     }
 
-    static lv_obj_t *graphBody = nullptr;
+    static void show_weather()
+    {
+        clear_page(false);
+        page_title("WETTER");
+        info_panel(24, 70, 832, 170, "WETTERDATEN", "NICHT VERFÜGBAR");
+    }
 
     static void graph_tab(lv_event_t *event)
     {
@@ -304,8 +461,6 @@ namespace svmale
         lv_obj_center(txt);
     }
 
-    static lv_obj_t *alarmBody = nullptr;
-
     static void alarm_tab(lv_event_t *event)
     {
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
@@ -330,8 +485,6 @@ namespace svmale
         lv_obj_t *txt = mklabel(alarmBody, "KEINE AKTIVEN ALARME", &lv_font_montserrat_24);
         lv_obj_center(txt);
     }
-
-    static lv_obj_t *settingsBody = nullptr;
 
     static void settings_tab(lv_event_t *event)
     {
@@ -366,7 +519,7 @@ namespace svmale
 
     static void update_nav_selection()
     {
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < NAV_ITEMS; ++i)
         {
             lv_obj_set_style_bg_color(navButtons[i],
                                       lv_color_hex(i == current_page ? COLOR_ACTIVE : COLOR_PANEL),
@@ -388,11 +541,17 @@ namespace svmale
         case PAGE_TANKS:
             show_tanks();
             break;
+        case PAGE_WEATHER:
+            show_weather();
+            break;
         case PAGE_GRAPHS:
             show_graphs();
             break;
         case PAGE_ALARMS:
             show_alarms();
+            break;
+        case PAGE_SETUP:
+            show_settings();
             break;
         default:
             show_settings();
@@ -418,15 +577,69 @@ namespace svmale
         lv_obj_set_style_border_width(burger, 0, LV_PART_MAIN);
         lv_obj_set_style_bg_color(burger, lv_color_hex(COLOR_TOP), LV_PART_MAIN);
 
-        gpsStatusL = mklabel(top, "GPS OFFLINE", &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(gpsStatusL, 170, 18);
-        n2kStatusL = mklabel(top, "N2K OFFLINE", &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(n2kStatusL, 330, 18);
-        halmetStatusL = mklabel(top, "HALMET OFFLINE", &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(halmetStatusL, 500, 18);
+        gpsStatusIcon = mklabel(top, LV_SYMBOL_GPS, &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_set_pos(gpsStatusIcon, 168, 16);
+        testDataL = mklabel(top, "TESTDATEN", &lv_font_montserrat_18, COLOR_TEST_DATA);
+        lv_obj_set_pos(testDataL, 330, 19);
 
-        timeL = mklabel(top, "--:--", &lv_font_montserrat_24);
-        lv_obj_align(timeL, LV_ALIGN_RIGHT_MID, -18, 0);
+        static const lv_point_precise_t n2k_link_points[3][2] = {
+            {{225, 18}, {236, 28}},
+            {{236, 28}, {247, 18}},
+            {{236, 28}, {236, 39}},
+        };
+        for (int i = 0; i < 3; ++i)
+        {
+            n2kStatusLines[i] = lv_line_create(top);
+            lv_line_set_points(n2kStatusLines[i], n2k_link_points[i], 2);
+            lv_obj_set_style_line_width(n2kStatusLines[i], 2, LV_PART_MAIN);
+            lv_obj_set_style_line_opa(n2kStatusLines[i], LV_OPA_COVER, LV_PART_MAIN);
+        }
+
+        static const int n2k_node_positions[4][2] = {
+            {222, 15}, {244, 15}, {233, 25}, {233, 36}};
+        for (int i = 0; i < 4; ++i)
+        {
+            n2kStatusNodes[i] = lv_obj_create(top);
+            lv_obj_set_pos(n2kStatusNodes[i], n2k_node_positions[i][0], n2k_node_positions[i][1]);
+            lv_obj_set_size(n2kStatusNodes[i], 6, 6);
+            lv_obj_set_style_radius(n2kStatusNodes[i], 3, LV_PART_MAIN);
+            lv_obj_set_style_border_width(n2kStatusNodes[i], 0, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(n2kStatusNodes[i], LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_clear_flag(n2kStatusNodes[i], LV_OBJ_FLAG_SCROLLABLE);
+        }
+
+        halmetStatusRing = lv_obj_create(top);
+        lv_obj_set_pos(halmetStatusRing, 280, 16);
+        lv_obj_set_size(halmetStatusRing, 24, 24);
+        lv_obj_set_style_radius(halmetStatusRing, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(halmetStatusRing, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(halmetStatusRing, 2, LV_PART_MAIN);
+        lv_obj_clear_flag(halmetStatusRing, LV_OBJ_FLAG_SCROLLABLE);
+
+        static const lv_point_precise_t halmet_mark_points[4][3] = {
+            {{292, 21}, {292, 26}, {292, 26}},
+            {{286, 28}, {292, 34}, {298, 28}},
+            {{286, 28}, {298, 28}, {298, 28}},
+            {{292, 26}, {292, 28}, {292, 28}},
+        };
+        static const uint32_t halmet_mark_point_counts[4] = {2, 3, 2, 2};
+        for (int i = 0; i < 4; ++i)
+        {
+            halmetStatusLines[i] = lv_line_create(top);
+            lv_line_set_points(halmetStatusLines[i], halmet_mark_points[i], halmet_mark_point_counts[i]);
+            lv_obj_set_style_line_width(halmetStatusLines[i], 2, LV_PART_MAIN);
+            lv_obj_set_style_line_opa(halmetStatusLines[i], LV_OPA_COVER, LV_PART_MAIN);
+        }
+
+        dateL = mklabel(top, "--.--.--", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(dateL, 690, 19);
+        utcTimeL = mklabel(top, "UTC --:--", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(utcTimeL, 805, 19);
+        localTimeL = mklabel(top, "--:--", &lv_font_montserrat_24, COLOR_MUTED);
+        lv_obj_align(localTimeL, LV_ALIGN_RIGHT_MID, -18, 0);
+
+        update_status_indicators();
+        update_time_display();
     }
 
     static void make_menu()
@@ -436,11 +649,17 @@ namespace svmale
         lv_obj_set_size(menu, NAV, CONTENT_H);
         style_panel(menu);
 
-        const char *names[] = {"HOME", "MOTOR", "TANKSTÄNDE", "GRAPHEN", "ALARME", "EINSTELLUNGEN"};
-        for (int i = 0; i < 6; ++i)
+        const char *names[NAV_ITEMS] = {
+            "HOME", "MOTOR", "TANKS", "WETTER", "GRAPHEN", "ALARME", "SETUP"};
+        const int pages[NAV_ITEMS] = {
+            PAGE_HOME, PAGE_MOTOR, PAGE_TANKS, PAGE_WEATHER,
+            PAGE_GRAPHS, PAGE_ALARMS, PAGE_SETUP};
+        for (int i = 0; i < NAV_ITEMS; ++i)
         {
-            navButtons[i] = mkbutton(menu, names[i], 0, i * 90, NAV, 90,
-                                     nav_click, static_cast<intptr_t>(i));
+            const int y = i * CONTENT_H / NAV_ITEMS;
+            const int next_y = (i + 1) * CONTENT_H / NAV_ITEMS;
+            navButtons[i] = mkbutton(menu, names[i], 0, y, NAV, next_y - y,
+                                     nav_click, static_cast<intptr_t>(pages[i]));
         }
     }
 
@@ -561,35 +780,9 @@ namespace svmale
     void ui_set_model(const Model &value)
     {
         m = value;
-        lv_label_set_text(timeL, m.time);
-        set_status(gpsStatusL, "GPS ONLINE", "GPS OFFLINE", m.gps);
-        set_status(n2kStatusL, "N2K ONLINE", "N2K OFFLINE", m.n2k);
-        set_status(halmetStatusL, "HALMET ONLINE", "HALMET OFFLINE", m.halmet);
-
-        if (current_page == PAGE_HOME && latL != nullptr && lonL != nullptr)
-        {
-            if (m.n2k)
-            {
-                char latitude[sizeof(m.lat) + 2];
-                snprintf(latitude, sizeof(latitude), "%s,", m.lat);
-                lv_label_set_text(latL, latitude);
-                lv_label_set_text(lonL, m.lon);
-            }
-            else
-            {
-                lv_label_set_text(latL, "--°--.---' -,");
-                lv_label_set_text(lonL, "---°--.---' -");
-            }
-        }
-
-        char value_text[32];
-snprintf(value_text, sizeof(value_text), "%.1f kn", m.tws);
-if (rightValueL[2] != nullptr)
-    lv_label_set_text(rightValueL[2], value_text);
-
-snprintf(value_text, sizeof(value_text), "%.0f°", m.twa);
-if (rightValueL[3] != nullptr)
-    lv_label_set_text(rightValueL[3], value_text);
+        update_status_indicators();
+        update_time_display();
+        update_page_values();
 
         alarm_refresh();
     }

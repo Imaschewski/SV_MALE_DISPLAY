@@ -50,3 +50,20 @@ The checkpoint script appends an entry here only after the exact provisional SHA
 - GPS, N2K, and HALMET status indicators show gray when offline.
 - Latin characters including `é`, `ä`, and `ü` are recorded as working on hardware; extra characters are supplied by `src/sv_latin_fonts.c`.
 - The legacy working state records the next HOME iteration as title/call sign, latitude before longitude, maximum fitting coordinate size, and N2K-gated coordinates. The `7d1702e` baseline supersedes the old commit anchor; confirm this iteration's final visible details against the accepted implementation when regression cases are formalized.
+
+## Current iteration: `HARDWARE_ACCEPTED`
+
+Acceptance phrase: `ACCEPTED ON HARDWARE` (2026-10-02).
+
+- The deterministic SyntheticDataProvider visibly supplies TESTDATEN on HOME, MOTOR, and TANKS; synthetic values are orange.
+- The display starts, HOME works, and page/menu switching remains stable while synthetic updates continue.
+- Remaining limitation: synthetic demo data does not yet cover every intended page. See `KNOWN_BUGS.md` (KB-003).
+- HALMET, UART, and NMEA 2000 integrations remain unstarted. Accepted architecture is unchanged.
+
+## Accepted Burger Menu Requirement (D-019)
+
+- The mandatory flat menu order is HOME, MOTOR, TANKS, WETTER, GRAPHEN, ALARME, SETUP.
+- All seven entries are visible together whenever the menu is shown; there are no submenus, conditional entries, or per-entry icons.
+- HOME is selected after startup. Selecting a page does not automatically hide the menu.
+- Preserve the top-left burger button, existing hide/show behavior, and content-area resizing.
+- This is an accepted product requirement, not confirmation that the firmware implements all entries or that the requirement has been accepted on hardware. See `BURGER_MENU_SPEC.md`.

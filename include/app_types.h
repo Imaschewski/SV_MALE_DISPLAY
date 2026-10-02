@@ -43,6 +43,7 @@ struct AppModel{
 	AppValue<float> true_wind_direction_degrees;
 	AppValue<float> engine_rpm;
 	AppValue<float> engine_hours;
+	AppValue<float> engine_exhaust_temperature_celsius;
 	AppValue<float> diesel_percent;
 	AppValue<float> diesel_liters;
 	AppValue<float> freshwater_percent;
@@ -51,5 +52,5 @@ struct AppModel{
 	AppValue<float> outside_temperature_celsius;
 	AppValue<float> humidity_percent;
 };
-struct Model{char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";float tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,rpm=0,hours=0;uint8_t active=0,muted=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false;char halmet_fw[12]="--";};
+struct Model{char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";uint64_t utc_timestamp_ms=0;float latitude_degrees=0.0f,longitude_degrees=0.0f;char local_time[6]="--:--";float sog=0,depth=0,tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,diesel_percent=0,fresh_percent=0,rpm=0,hours=0,exhaust_temperature=0;uint8_t active=0,muted=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false,position_valid=false,utc_time_valid=false,local_time_valid=false,synthetic_data=false;char halmet_fw[12]="--";};
 }
