@@ -61,12 +61,12 @@ namespace svmale
     static lv_obj_t *dateL = nullptr;
     static lv_obj_t *utcTimeL = nullptr;
     static lv_obj_t *localTimeL = nullptr;
+    static lv_obj_t *localTimePrefixL = nullptr;
     static lv_obj_t *testDataL = nullptr;
     static lv_obj_t *gpsStatusIcon = nullptr;
+    static lv_obj_t *n2kStatusL = nullptr;
     static lv_obj_t *halmetStatusRing = nullptr;
     static lv_obj_t *halmetStatusLines[4] = {nullptr, nullptr, nullptr, nullptr};
-    static lv_obj_t *n2kStatusLines[3] = {nullptr, nullptr, nullptr};
-    static lv_obj_t *n2kStatusNodes[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *latL = nullptr;
     static lv_obj_t *lonL = nullptr;
     static lv_obj_t *drawerToggle = nullptr;
@@ -162,10 +162,7 @@ namespace svmale
         const lv_color_t halmet_color = lv_color_hex(m.halmet ? COLOR_ONLINE : COLOR_MUTED);
 
         lv_obj_set_style_text_color(gpsStatusIcon, gps_color, LV_PART_MAIN);
-        for (int i = 0; i < 3; ++i)
-            lv_obj_set_style_line_color(n2kStatusLines[i], n2k_color, LV_PART_MAIN);
-        for (int i = 0; i < 4; ++i)
-            lv_obj_set_style_bg_color(n2kStatusNodes[i], n2k_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(n2kStatusL, n2k_color, LV_PART_MAIN);
         lv_obj_set_style_border_color(halmetStatusRing, halmet_color, LV_PART_MAIN);
         for (int i = 0; i < 4; ++i)
             lv_obj_set_style_line_color(halmetStatusLines[i], halmet_color, LV_PART_MAIN);
@@ -203,6 +200,7 @@ namespace svmale
         lv_label_set_text(localTimeL, local_valid ? m.local_time : "--:--");
         lv_obj_set_style_text_color(dateL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
         lv_obj_set_style_text_color(utcTimeL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(localTimePrefixL, local_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
         lv_obj_set_style_text_color(localTimeL, local_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
     }
 
@@ -579,34 +577,10 @@ namespace svmale
 
         gpsStatusIcon = mklabel(top, LV_SYMBOL_GPS, &lv_font_montserrat_22, COLOR_MUTED);
         lv_obj_set_pos(gpsStatusIcon, 168, 16);
+        n2kStatusL = mklabel(top, "N2K", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(n2kStatusL, 222, 19);
         testDataL = mklabel(top, "TESTDATEN", &lv_font_montserrat_18, COLOR_TEST_DATA);
         lv_obj_set_pos(testDataL, 330, 19);
-
-        static const lv_point_precise_t n2k_link_points[3][2] = {
-            {{225, 18}, {236, 28}},
-            {{236, 28}, {247, 18}},
-            {{236, 28}, {236, 39}},
-        };
-        for (int i = 0; i < 3; ++i)
-        {
-            n2kStatusLines[i] = lv_line_create(top);
-            lv_line_set_points(n2kStatusLines[i], n2k_link_points[i], 2);
-            lv_obj_set_style_line_width(n2kStatusLines[i], 2, LV_PART_MAIN);
-            lv_obj_set_style_line_opa(n2kStatusLines[i], LV_OPA_COVER, LV_PART_MAIN);
-        }
-
-        static const int n2k_node_positions[4][2] = {
-            {222, 15}, {244, 15}, {233, 25}, {233, 36}};
-        for (int i = 0; i < 4; ++i)
-        {
-            n2kStatusNodes[i] = lv_obj_create(top);
-            lv_obj_set_pos(n2kStatusNodes[i], n2k_node_positions[i][0], n2k_node_positions[i][1]);
-            lv_obj_set_size(n2kStatusNodes[i], 6, 6);
-            lv_obj_set_style_radius(n2kStatusNodes[i], 3, LV_PART_MAIN);
-            lv_obj_set_style_border_width(n2kStatusNodes[i], 0, LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(n2kStatusNodes[i], LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_clear_flag(n2kStatusNodes[i], LV_OBJ_FLAG_SCROLLABLE);
-        }
 
         halmetStatusRing = lv_obj_create(top);
         lv_obj_set_pos(halmetStatusRing, 280, 16);
@@ -632,9 +606,11 @@ namespace svmale
         }
 
         dateL = mklabel(top, "--.--.--", &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(dateL, 690, 19);
+        lv_obj_set_pos(dateL, 650, 19);
         utcTimeL = mklabel(top, "UTC --:--", &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(utcTimeL, 805, 19);
+        lv_obj_set_pos(utcTimeL, 742, 19);
+        localTimePrefixL = mklabel(top, "Local Time", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(localTimePrefixL, 846, 19);
         localTimeL = mklabel(top, "--:--", &lv_font_montserrat_24, COLOR_MUTED);
         lv_obj_align(localTimeL, LV_ALIGN_RIGHT_MID, -18, 0);
 

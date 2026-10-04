@@ -17,6 +17,10 @@ Acceptance here means hardware acceptance recorded by the user or in the migrate
 
 On 2026-10-02, the user confirmed `ACCEPTED ON HARDWARE`: the deterministic SyntheticDataProvider displays orange `TESTDATEN` values on HOME, MOTOR, and TANKS; startup and menu page switching are stable while updates continue. This is a hardware-verified milestone for those pages only. Broader synthetic coverage remains incomplete (KB-003). No HALMET, UART, or NMEA 2000 integration is included.
 
+## Hardware-Verified Status Bar Update
+
+On 2026-10-04, the user confirmed `ACCEPTED ON HARDWARE`: the N2K network icon is shown as `N2K` text, `Local Time` precedes the existing local-time value, and existing status functionality is unchanged. This acceptance covers the status-bar presentation only.
+
 ## MOTOR Characterization
 
 At `7d1702e`, the MOTOR page is titled `MOTOR` and displays three panels:

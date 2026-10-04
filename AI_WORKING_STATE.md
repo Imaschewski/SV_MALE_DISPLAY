@@ -31,6 +31,13 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Die Synthetic-Abdeckung weiterer vorgesehener Seiten ist unvollständig; siehe `docs/project/KNOWN_BUGS.md`.
 - Keine HALMET-, UART- oder NMEA-2000-Integration begonnen.
 
+## Hardware-Meilenstein Statusleiste 2026-10-04
+
+- Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
+- Das N2K-Netzwerksymbol wird als Text `N2K` angezeigt; die bestehende Statuslogik bleibt unverändert.
+- `Local Time` steht vor der bestehenden Lokalzeitanzeige.
+- Statusleistenänderung ist auf Hardware akzeptiert; keine übrige Seiten-, Menü- oder Datenlogik geändert.
+
 ## Aktueller Git-Anker
 
 - Commit: `7d1702e`

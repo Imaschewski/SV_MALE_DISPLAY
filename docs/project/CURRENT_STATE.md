@@ -60,6 +60,15 @@ Acceptance phrase: `ACCEPTED ON HARDWARE` (2026-10-02).
 - Remaining limitation: synthetic demo data does not yet cover every intended page. See `KNOWN_BUGS.md` (KB-003).
 - HALMET, UART, and NMEA 2000 integrations remain unstarted. Accepted architecture is unchanged.
 
+## Status Bar Hardware Acceptance (2026-10-04)
+
+Acceptance phrase: `ACCEPTED ON HARDWARE`.
+
+- The former N2K network icon is replaced by the text `N2K`; its existing status-bool and color behavior is unchanged.
+- `Local Time` appears immediately before the existing local-time value.
+- GPS/HALMET status behavior, date/UTC/local time data handling, pages, and navigation remain unchanged.
+- User confirmed the status bar update passed hardware review.
+
 ## Accepted Burger Menu Requirement (D-019)
 
 - The mandatory flat menu order is HOME, MOTOR, TANKS, WETTER, GRAPHEN, ALARME, SETUP.
