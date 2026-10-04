@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <lvgl.h>
+#include <math.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -72,6 +73,8 @@ namespace svmale
     static lv_obj_t *drawerToggle = nullptr;
     static lv_obj_t *drawerToggleLabel = nullptr;
     static lv_obj_t *rightValueL[4] = {nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *rightValueSubL[4] = {nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *depthTile = nullptr;
     static lv_obj_t *motorRpmHoursL = nullptr;
     static lv_obj_t *motorTankL = nullptr;
     static lv_obj_t *motorOtherL = nullptr;
@@ -86,6 +89,35 @@ namespace svmale
     static bool right_open = true;
     static int current_page = PAGE_HOME;
     static lv_font_t font18, font22, font24, font32, font48;
+
+    int knots_to_beaufort(float knots)
+    {
+        if (knots < 1.0f) return 0;
+        if (knots < 4.0f) return 1;
+        if (knots < 7.0f) return 2;
+        if (knots < 11.0f) return 3;
+        if (knots < 16.0f) return 4;
+        if (knots < 22.0f) return 5;
+        if (knots < 28.0f) return 6;
+        if (knots < 34.0f) return 7;
+        if (knots < 41.0f) return 8;
+        if (knots < 48.0f) return 9;
+        if (knots < 56.0f) return 10;
+        if (knots < 64.0f) return 11;
+        return 12;
+    }
+
+    const char *degrees_to_compass_16(float degrees)
+    {
+        static const char *directions[16] = {
+            "N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO",
+            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
+        float normalized = fmodf(degrees, 360.0f);
+        if (normalized < 0.0f)
+            normalized += 360.0f;
+        const int index = static_cast<int>(floorf((normalized + 11.25f) / 22.5f)) % 16;
+        return directions[index];
+    }
 
     static void init_fonts()
     {
@@ -253,7 +285,7 @@ namespace svmale
         lv_anim_init(&animation);
         lv_anim_set_var(&animation, rightc);
         lv_anim_set_values(&animation, lv_obj_get_x(rightc),
-                           right_open ? RIGHT_X : W - DRAWER_HANDLE_W);
+                           right_open ? RIGHT_X : W);
         lv_anim_set_time(&animation, 220);
         lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
         lv_anim_set_exec_cb(&animation, drawer_anim_x);
@@ -275,7 +307,7 @@ namespace svmale
         lv_obj_clean(mainc);
         const int left = menu_open ? CONTENT_X : 0;
         const int right = show_right
-                              ? (right_open ? RIGHT_X : W - DRAWER_HANDLE_W)
+                              ? (right_open ? RIGHT_X : W)
                               : W;
         lv_obj_set_pos(mainc, left, CONTENT_Y);
         lv_obj_set_size(mainc, right - left, CONTENT_H);
@@ -334,6 +366,12 @@ namespace svmale
         char value_text[48];
         if (current_page == PAGE_HOME)
         {
+            const bool depth_valid = m.depth_validity == ValueValidity::Valid;
+            const bool depth_shallow = depth_valid && m.depth < 2.5f;
+            if (depthTile != nullptr)
+                lv_obj_set_style_bg_color(depthTile,
+                                          lv_color_hex(depth_shallow ? 0xC62828 : COLOR_PANEL),
+                                          LV_PART_MAIN);
             if (rightValueL[0] != nullptr)
             {
                 snprintf(value_text, sizeof(value_text), "%.1f kn", m.sog);
@@ -342,21 +380,58 @@ namespace svmale
             }
             if (rightValueL[1] != nullptr)
             {
-                snprintf(value_text, sizeof(value_text), "%.1f m", m.depth);
+                if (depth_valid)
+                    snprintf(value_text, sizeof(value_text), "%.1f m", m.depth);
+                else
+                    snprintf(value_text, sizeof(value_text), "--.- m");
                 lv_label_set_text(rightValueL[1], value_text);
-                lv_obj_set_style_text_color(rightValueL[1], value_color, LV_PART_MAIN);
+                lv_obj_set_style_text_color(rightValueL[1],
+                                            depth_shallow ? lv_color_hex(COLOR_TEXT) :
+                                            (depth_valid ? value_color : lv_color_hex(COLOR_MUTED)),
+                                            LV_PART_MAIN);
             }
             if (rightValueL[2] != nullptr)
             {
-                snprintf(value_text, sizeof(value_text), "%.1f kn", m.tws);
+                if (m.tws_validity == ValueValidity::Valid)
+                    snprintf(value_text, sizeof(value_text), "%.1f kn", m.tws);
+                else
+                    snprintf(value_text, sizeof(value_text), "--.- kn");
                 lv_label_set_text(rightValueL[2], value_text);
-                lv_obj_set_style_text_color(rightValueL[2], value_color, LV_PART_MAIN);
+                lv_obj_set_style_text_color(rightValueL[2],
+                                            m.tws_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            LV_PART_MAIN);
+            }
+            if (rightValueSubL[2] != nullptr)
+            {
+                if (m.tws_validity == ValueValidity::Valid)
+                    snprintf(value_text, sizeof(value_text), "%d Bft", knots_to_beaufort(m.tws));
+                else
+                    snprintf(value_text, sizeof(value_text), "-- Bft");
+                lv_label_set_text(rightValueSubL[2], value_text);
+                lv_obj_set_style_text_color(rightValueSubL[2],
+                                            m.tws_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            LV_PART_MAIN);
             }
             if (rightValueL[3] != nullptr)
             {
-                snprintf(value_text, sizeof(value_text), "%.0f°", m.twd);
+                if (m.twd_validity == ValueValidity::Valid)
+                    snprintf(value_text, sizeof(value_text), "%.0f°", m.twd);
+                else
+                    snprintf(value_text, sizeof(value_text), "---°");
                 lv_label_set_text(rightValueL[3], value_text);
-                lv_obj_set_style_text_color(rightValueL[3], value_color, LV_PART_MAIN);
+                lv_obj_set_style_text_color(rightValueL[3],
+                                            m.twd_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            LV_PART_MAIN);
+            }
+            if (rightValueSubL[3] != nullptr)
+            {
+                if (m.twd_validity == ValueValidity::Valid)
+                    lv_label_set_text(rightValueSubL[3], degrees_to_compass_16(m.twd));
+                else
+                    lv_label_set_text(rightValueSubL[3], "---");
+                lv_obj_set_style_text_color(rightValueSubL[3],
+                                            m.twd_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            LV_PART_MAIN);
             }
         }
         if (motorRpmHoursL != nullptr)
@@ -656,6 +731,8 @@ namespace svmale
         for (int i = 0; i < 4; ++i)
         {
             lv_obj_t *box = lv_obj_create(rightc);
+            if (i == 1)
+                depthTile = box;
             lv_obj_set_pos(box, 0, i * 136);
             lv_obj_set_size(box, RIGHT_W, 136);
             style_panel(box);
@@ -663,6 +740,13 @@ namespace svmale
             lv_obj_set_pos(name, 12, 10);
             rightValueL[i] = mklabel(box, values[i], &lv_font_montserrat_32);
             lv_obj_align(rightValueL[i], LV_ALIGN_CENTER, 0, 12);
+            if (i == 2 || i == 3)
+            {
+                lv_obj_align(rightValueL[i], LV_ALIGN_CENTER, 0, -12);
+                rightValueSubL[i] = mklabel(box, i == 2 ? "-- Bft" : "---",
+                                            &lv_font_montserrat_18, COLOR_MUTED);
+                lv_obj_align(rightValueSubL[i], LV_ALIGN_CENTER, 0, 32);
+            }
         }
 
         drawerToggle = mkbutton(screen, LV_SYMBOL_RIGHT,

@@ -39,6 +39,9 @@ static void copy_synthetic_model_to_ui()
     }
 
     float value = 0.0f;
+    ui_model.depth_validity = app_model.depth_meters.metadata().validity;
+    ui_model.tws_validity = app_model.wind_speed_knots.metadata().validity;
+    ui_model.twd_validity = app_model.true_wind_direction_degrees.metadata().validity;
     if (app_model.sog_knots.try_get(value)) ui_model.sog = value;
     if (app_model.depth_meters.try_get(value)) ui_model.depth = value;
     if (app_model.wind_speed_knots.try_get(value)) ui_model.tws = value;

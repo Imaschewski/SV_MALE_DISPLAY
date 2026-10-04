@@ -32,9 +32,10 @@ namespace svmale
 
         const float latitude = 60.1230f + route_step * 0.000023f;
         const float longitude = 24.9870f + route_step * 0.000046f;
+        const float synthetic_depth = 2.0f + static_cast<float>(route_step) / 60.0f;
         model.position = sample(GeoPosition{latitude, longitude}, ValueUnit::Degrees, sample_time);
         model.sog_knots = sample(4.8f + (seconds % 9) * 0.15f, ValueUnit::Knots, sample_time);
-        model.depth_meters = sample(5.8f + (seconds % 5) * 0.1f, ValueUnit::Meters, sample_time);
+        model.depth_meters = sample(synthetic_depth, ValueUnit::Meters, sample_time);
         model.wind_speed_knots = sample(12.0f + (seconds % 8) * 0.4f, ValueUnit::Knots, sample_time);
         model.wind_gust_knots = sample(14.5f + (seconds % 7) * 0.4f, ValueUnit::Knots, sample_time);
         model.true_wind_angle_degrees = sample(38.0f + (seconds % 15) * 3.0f, ValueUnit::Degrees, sample_time);
