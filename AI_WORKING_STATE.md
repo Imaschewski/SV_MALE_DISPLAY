@@ -14,8 +14,8 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Hauptnavigation und Untermenü-Grundgerüst funktionieren.
 - Kacheln und Fenster sind scharfkantig.
 - Burger-Menü befindet sich links oben.
-- Das Burger-Menü kann ein- und ausgeblendet werden; die Hauptfläche nutzt den freien Bereich links.
-- Die rechte HOME-Instrumentenleiste funktioniert als nach rechts ausfahrbare Schublade und wurde auf Hardware getestet und akzeptiert.
+- Das Burger-Menü kann ein- und ausgeblendet werden; der Hauptbildschirm nutzt den freien Bereich links.
+- Das Schubladen-Menü rechts auf dem HOME-Screen enthält die vier Informationskacheln, fährt nach rechts aus und wurde auf Hardware getestet und akzeptiert.
 - GPS, N2K und HALMET sind in der Statusleiste sichtbar; offline wird grau dargestellt.
 - Latin-Sonderzeichen funktionieren jetzt sichtbar auf Hardware: insbesondere `é`, `ä`, `ü`.
 - ASCII bleibt im bisherigen LVGL-Montserrat-Stil.
@@ -38,6 +38,37 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - `Local Time` steht vor der bestehenden Lokalzeitanzeige.
 - Statusleistenänderung ist auf Hardware akzeptiert; keine übrige Seiten-, Menü- oder Datenlogik geändert.
 
+## Wiederhergestellter Hardwarestand 2026-10-04
+
+- Nutzerbestätigung: Der wiederhergestellte Stand wurde auf Hardware geprüft und akzeptiert.
+- Display startet ohne weißen Bildschirm; orange Synthetic-Daten und `TESTDATEN` sind sichtbar.
+- Burger-Menü reagiert, lässt sich ein-/ausblenden und das Hauptbildschirm-Layout passt sich an.
+- Alle Menü-Screens lassen sich ohne Absturz öffnen.
+- Schubladen-Menü funktioniert; im eingeklappten Zustand bleibt nur der Schubladen-Griff sichtbar.
+- Statusleiste zeigt `N2K` statt Netzwerksymbol und `Local Time` vor der Ortszeit.
+- Latitude wird ohne abschließendes Komma angezeigt.
+- Tiefenwarnung, TWS-Beaufort-Zeile und TWD-Kompassabkürzung funktionieren.
+- Kein UART-, HALMET- oder NMEA-2000-Integrationsschritt ist damit begonnen.
+
+## Offene HOME- und Demo-Punkte
+
+- GELÖST (Nutzerbestätigung): HOME-Koordinaten sind direkt nach Reset sichtbar. Ursache war Breite 0 von `mainc` beim Start; behoben in `set_menu_visible()` (Breite aus Layout-Konstanten statt aus `rightc`-Koordinaten).
+- GELÖST (Nutzerbestätigung): Latitude ohne abschließendes Komma; HOME-Layout unverändert.
+- HOME-Koordinatenschrift bleibt bewusst unverändert (Montserrat 48). Nicht wieder aufgreifen, außer auf ausdrückliche Anforderung.
+- Die Fünf-Minuten-Inaktivitätsrückkehr ist nicht als implementiert/verifiziert bestätigt.
+- Synthetic-Datenabdeckung ist auf einigen vorgesehenen Screens unvollständig.
+
+## Verworfener HOME-Versuch
+
+- Ein kombinierter HOME-Startup-/Reihenfolge-/Font-Transform-Versuch verursachte einen weißen Bildschirm und wurde zurückgenommen.
+- Objekt-Transform-Skalierung nicht wiederholen.
+- HOME-Startup-Reparatur, Fontvergrößerung und Inaktivitätslogik nicht in einer Iteration kombinieren.
+- HOME-Konstruktion nicht umordnen, bevor die konkrete Ursache belegt ist.
+
+## Nächste UI-Arbeitsreihenfolge
+
+Für visuelle UI-Änderungen jeweils getrennt: vorhandene HOME-Koordinaten direkt nach Reset sichtbar machen; danach Fontvergrößerung sicher behandeln; anschließend Inaktivitätsrückkehr umsetzen und prüfen. Je Iteration: Code ändern, Build, Upload, Hardwaretest, stoppen.
+
 ## Aktueller Git-Anker
 
 - Commit: `7d1702e`
@@ -59,6 +90,66 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - `m.n2k` entscheidet über die Verfügbarkeit; bei `false` beide Koordinaten als Striche anzeigen.
 
 Diese HOME-Anforderungen sind im akzeptierten Baseline-Commit umgesetzt; sie sind keine offene nächste Iteration.
+
+## Geschützte DAY-Optik (visuelle Baseline)
+
+Die aktuelle DAY-Optik ist akzeptiert und die geschützte visuelle Baseline für alle künftigen DAY/NIGHT-Arbeiten. Sie muss visuell identisch bleiben.
+
+### Zentrale Farbkonstanten (`src/ui.cpp`, namespace `svmale`)
+
+| Konstante | Wert | Verwendung |
+|---|---|---|
+| `COLOR_BG` | `0x071018` | Bildschirm- und Hauptbereich-Hintergrund |
+| `COLOR_PANEL` | `0x0D1B24` | Panels, inaktive Kacheln und Buttons, Schublade, Menü |
+| `COLOR_TOP` | `0x0C2737` | Statusleiste, Burger-Button |
+| `COLOR_BORDER` | `0x31414C` | alle 1-px-Rahmen |
+| `COLOR_TEXT` | `0xF5F8FA` | Haupttext und Werte |
+| `COLOR_MUTED` | `0x66747D` | Überschriften, Labels, offline, Schubladen-Griff |
+| `COLOR_ACTIVE` | `0x103A55` | gewählte Navigations-, Tab- und Modus-Kachel |
+| `COLOR_ONLINE` | `0x31C76A` | GPS, N2K, HALMET online |
+| `COLOR_TEST_DATA` | `0xF2A03D` | TESTDATEN und synthetische Werte |
+
+Warnfarben (derzeit fest im Code): Rot `0xC62828` (Tiefenwarnung, Alarm-Overlay, Feuer/Abgas/Motortemperatur), Amber `0xE69F00` (Öldruck), Blau `0x087CC4` (Bilge).
+
+### Gemeinsame Style-Helfer (nicht ohne ausdrückliche Freigabe ändern)
+
+`square()`, `style_panel()`, `mklabel()`, `mkbutton()`, `with_latin()`, `update_nav_selection()`, `update_settings_tab_selection()`, `update_backlight_mode_selection()`, `update_status_indicators()`, `update_time_display()`, `update_page_values()`.
+
+### Eingefrorene DAY-Merkmale
+
+Geometrie, Positionen, Abmessungen, Schriften (Montserrat 18/22/24/32/48 mit Latin-Fallback), Abstände, Rahmen und Linienbreiten (1 px, HALMET-Symbol 2 px), eckiger Stil (Radius 0, kein Schatten) und Inhalte.
+
+### Verbindliche Regeln für NIGHT
+
+1. NIGHT wird aus DAY über eine zentrale Farbzuordnung abgeleitet.
+2. NIGHT darf nur UI-Farben und die Displayhelligkeit ändern.
+3. NIGHT darf nicht ändern: Geometrie, Positionen, Abmessungen, Schriften, Abstände, Rahmen/Linienbreiten, eckigen Stil, Inhalte, Callbacks, Navigation, Verhalten.
+4. Sicherheits- und Warnfarben bleiben in DAY und NIGHT identisch: rote Tiefenwarnung, rote Alarme, Amber für Öldruck, Blau für Bilge.
+5. TESTDATEN und synthetische Werte bleiben in DAY und NIGHT orange.
+6. AUTOMATISCH wählt später zwischen DAY und NIGHT und ist kein drittes visuelles Thema.
+7. Kein `COLOR_*`-Wert und kein gemeinsamer Style-Helfer wird beim Festhalten dieser Baseline geändert.
+
+### Offen
+
+- Der aktive LVGL-Default-Theme-Einfluss (Pressed-/Fokus-Stile) ist nicht geprüft.
+- Die fest codierten Warnfarben liegen noch nicht in zentralen Konstanten.
+- HELLIGKEIT- und Tag/Nacht-Helligkeitswerte sind nur visuell; AUTO unter DARSTELLUNG ist ohne Funktion.
+
+## Hardware-akzeptierte DAY/NIGHT-Darstellung
+
+Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
+
+- DAY-Baseline akzeptiert (unverändert, siehe oben).
+- NIGHT-Palette B akzeptiert: `NIGHT_BG 0x060000`, `NIGHT_PANEL 0x100202`, `NIGHT_TOP 0x170303`, `NIGHT_BORDER 0x421010`, `NIGHT_TEXT 0xC84432`, `NIGHT_MUTED 0x7E2A22`, `NIGHT_ACTIVE 0x58100C`, `NIGHT_ONLINE 0xAA3E2E`, `NIGHT_OFFLINE 0x421010`.
+- Zentrale Umschaltung in `src/ui.cpp`: `THEME_MAP`, `theme()`, `themed()`, `apply_theme()`; kein doppelter Seitencode.
+- TESTDATEN und synthetische Werte bleiben in DAY und NIGHT orange (`0xF2A03D`).
+- Alarmfarben bleiben unverändert (Rot, Amber, Blau; Alarmtext in DAY-Farben).
+- TAG/NACHT ändern ausschließlich Farben, niemals die Helligkeit.
+- SETUP → DISPLAY → HELLIGKEIT ist die einzige Helligkeitssteuerung.
+- DARSTELLUNG: `[ TAG ] [ NACHT ] [ AUTO ]`. AUTO ist kein drittes Thema und wählt später TAG oder NACHT; derzeit ohne Funktion.
+- MODUS: `[ IMMER AN ] [ AUTOMATISCH AUS ]` (Beschriftung bezeichnet das automatische Display-Timeout-Verhalten).
+- DAY und NIGHT nutzen identische Geometrie, Positionen, Abmessungen, Schriften, Abstände und Rahmen.
+- Keine Persistenz: nach Reset ist TAG aktiv.
 
 ## Geschützte Dateien
 

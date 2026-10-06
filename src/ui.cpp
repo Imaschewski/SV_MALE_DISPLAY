@@ -42,6 +42,17 @@ namespace svmale
     constexpr uint32_t COLOR_ONLINE = 0x31C76A;
     constexpr uint32_t COLOR_TEST_DATA = 0xF2A03D;
 
+    // NIGHT palette B (candidate values for hardware evaluation).
+    constexpr uint32_t NIGHT_BG = 0x060000;
+    constexpr uint32_t NIGHT_PANEL = 0x100202;
+    constexpr uint32_t NIGHT_TOP = 0x170303;
+    constexpr uint32_t NIGHT_BORDER = 0x421010;
+    constexpr uint32_t NIGHT_TEXT = 0xC84432;
+    constexpr uint32_t NIGHT_MUTED = 0x7E2A22;
+    constexpr uint32_t NIGHT_ACTIVE = 0x58100C;
+    constexpr uint32_t NIGHT_ONLINE = 0xAA3E2E;
+    constexpr uint32_t NIGHT_OFFLINE = 0x421010;
+
     enum PageId
     {
         PAGE_HOME = 0,
@@ -52,6 +63,43 @@ namespace svmale
         PAGE_ALARMS,
         PAGE_SETUP
     };
+
+    struct ThemePair
+    {
+        uint32_t day;
+        uint32_t night;
+    };
+
+    // Colors outside this table (TESTDATEN orange, alarm and warning colors) are theme-independent.
+    static const ThemePair THEME_MAP[] = {
+        {COLOR_BG, NIGHT_BG},         {COLOR_PANEL, NIGHT_PANEL},   {COLOR_TOP, NIGHT_TOP},
+        {COLOR_BORDER, NIGHT_BORDER}, {COLOR_TEXT, NIGHT_TEXT},     {COLOR_MUTED, NIGHT_MUTED},
+        {COLOR_ACTIVE, NIGHT_ACTIVE}, {COLOR_ONLINE, NIGHT_ONLINE}};
+
+    static bool night_theme = false;
+    static bool theme_locked_day = false;
+
+    static uint32_t theme(uint32_t day_color)
+    {
+        if (!night_theme || theme_locked_day)
+            return day_color;
+        for (const ThemePair &pair : THEME_MAP)
+        {
+            if (pair.day == day_color)
+                return pair.night;
+        }
+        return day_color;
+    }
+
+    static lv_color_t themed(uint32_t day_color)
+    {
+        return lv_color_hex(theme(day_color));
+    }
+
+    static lv_color_t themed_offline()
+    {
+        return lv_color_hex(night_theme ? NIGHT_OFFLINE : COLOR_MUTED);
+    }
 
     static Model m;
     static lv_obj_t *screen = nullptr;
@@ -75,6 +123,7 @@ namespace svmale
     static lv_obj_t *rightValueL[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *rightValueSubL[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *depthTile = nullptr;
+    static lv_obj_t *depthNameL = nullptr;
     static lv_obj_t *motorRpmHoursL = nullptr;
     static lv_obj_t *motorTankL = nullptr;
     static lv_obj_t *motorOtherL = nullptr;
@@ -147,9 +196,9 @@ namespace svmale
     static void style_panel(lv_obj_t *obj, uint32_t color = COLOR_PANEL)
     {
         square(obj);
-        lv_obj_set_style_bg_color(obj, lv_color_hex(color), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(obj, themed(color), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_border_color(obj, lv_color_hex(COLOR_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_border_color(obj, themed(COLOR_BORDER), LV_PART_MAIN);
         lv_obj_set_style_border_width(obj, 1, LV_PART_MAIN);
         lv_obj_set_style_pad_all(obj, 0, LV_PART_MAIN);
         lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
@@ -161,7 +210,7 @@ namespace svmale
         lv_obj_t *obj = lv_label_create(parent);
         lv_label_set_text(obj, text);
         lv_obj_set_style_text_font(obj, with_latin(font), LV_PART_MAIN);
-        lv_obj_set_style_text_color(obj, lv_color_hex(color), LV_PART_MAIN);
+        lv_obj_set_style_text_color(obj, themed(color), LV_PART_MAIN);
         return obj;
     }
 
@@ -173,8 +222,8 @@ namespace svmale
         lv_obj_set_pos(btn, x, y);
         lv_obj_set_size(btn, w, h);
         square(btn);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(COLOR_PANEL), LV_PART_MAIN);
-        lv_obj_set_style_border_color(btn, lv_color_hex(COLOR_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(btn, themed(COLOR_PANEL), LV_PART_MAIN);
+        lv_obj_set_style_border_color(btn, themed(COLOR_BORDER), LV_PART_MAIN);
         lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN);
         lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
         lv_obj_t *txt = mklabel(btn, text, &lv_font_montserrat_18);
@@ -189,9 +238,9 @@ namespace svmale
 
     static void update_status_indicators()
     {
-        const lv_color_t gps_color = lv_color_hex(m.gps ? COLOR_ONLINE : COLOR_MUTED);
-        const lv_color_t n2k_color = lv_color_hex(m.n2k ? COLOR_ONLINE : COLOR_MUTED);
-        const lv_color_t halmet_color = lv_color_hex(m.halmet ? COLOR_ONLINE : COLOR_MUTED);
+        const lv_color_t gps_color = m.gps ? themed(COLOR_ONLINE) : themed_offline();
+        const lv_color_t n2k_color = m.n2k ? themed(COLOR_ONLINE) : themed_offline();
+        const lv_color_t halmet_color = m.halmet ? themed(COLOR_ONLINE) : themed_offline();
 
         lv_obj_set_style_text_color(gpsStatusIcon, gps_color, LV_PART_MAIN);
         lv_obj_set_style_text_color(n2kStatusL, n2k_color, LV_PART_MAIN);
@@ -230,16 +279,20 @@ namespace svmale
         lv_label_set_text(dateL, date_text);
         lv_label_set_text(utcTimeL, utc_text);
         lv_label_set_text(localTimeL, local_valid ? m.local_time : "--:--");
-        lv_obj_set_style_text_color(dateL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
-        lv_obj_set_style_text_color(utcTimeL, utc_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
-        lv_obj_set_style_text_color(localTimePrefixL, local_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
-        lv_obj_set_style_text_color(localTimeL, local_valid ? lv_color_hex(COLOR_TEXT) : lv_color_hex(COLOR_MUTED), LV_PART_MAIN);
+        const lv_color_t valid_color = themed(COLOR_TEXT);
+        const lv_color_t invalid_color = themed(COLOR_MUTED);
+        lv_obj_set_style_text_color(dateL, utc_valid ? valid_color : invalid_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(utcTimeL, utc_valid ? valid_color : invalid_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(localTimePrefixL, local_valid ? valid_color : invalid_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(localTimeL, local_valid ? valid_color : invalid_color, LV_PART_MAIN);
     }
 
     static void set_menu_visible(bool visible)
     {
         menu_open = visible;
-        const int right = current_page == PAGE_HOME ? lv_obj_get_x(rightc) : W;
+        const int right = current_page == PAGE_HOME
+                              ? (right_open ? RIGHT_X : W)
+                              : W;
         if (visible)
         {
             lv_obj_clear_flag(menu, LV_OBJ_FLAG_HIDDEN);
@@ -352,12 +405,11 @@ namespace svmale
 
     static void update_page_values()
     {
-        const lv_color_t value_color = lv_color_hex(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t value_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t muted_color = themed(COLOR_MUTED);
         if (latL != nullptr && lonL != nullptr && (m.n2k || m.synthetic_data))
         {
-            char latitude[sizeof(m.lat) + 2];
-            snprintf(latitude, sizeof(latitude), "%s,", m.lat);
-            lv_label_set_text(latL, latitude);
+            lv_label_set_text(latL, m.lat);
             lv_label_set_text(lonL, m.lon);
             lv_obj_set_style_text_color(latL, value_color, LV_PART_MAIN);
             lv_obj_set_style_text_color(lonL, value_color, LV_PART_MAIN);
@@ -370,8 +422,12 @@ namespace svmale
             const bool depth_shallow = depth_valid && m.depth < 2.5f;
             if (depthTile != nullptr)
                 lv_obj_set_style_bg_color(depthTile,
-                                          lv_color_hex(depth_shallow ? 0xC62828 : COLOR_PANEL),
+                                          depth_shallow ? lv_color_hex(0xC62828) : themed(COLOR_PANEL),
                                           LV_PART_MAIN);
+            if (depthNameL != nullptr)
+                lv_obj_set_style_text_color(depthNameL,
+                                            depth_shallow ? lv_color_hex(COLOR_MUTED) : muted_color,
+                                            LV_PART_MAIN);
             if (rightValueL[0] != nullptr)
             {
                 snprintf(value_text, sizeof(value_text), "%.1f kn", m.sog);
@@ -387,7 +443,7 @@ namespace svmale
                 lv_label_set_text(rightValueL[1], value_text);
                 lv_obj_set_style_text_color(rightValueL[1],
                                             depth_shallow ? lv_color_hex(COLOR_TEXT) :
-                                            (depth_valid ? value_color : lv_color_hex(COLOR_MUTED)),
+                                            (depth_valid ? value_color : muted_color),
                                             LV_PART_MAIN);
             }
             if (rightValueL[2] != nullptr)
@@ -398,7 +454,7 @@ namespace svmale
                     snprintf(value_text, sizeof(value_text), "--.- kn");
                 lv_label_set_text(rightValueL[2], value_text);
                 lv_obj_set_style_text_color(rightValueL[2],
-                                            m.tws_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            m.tws_validity == ValueValidity::Valid ? value_color : muted_color,
                                             LV_PART_MAIN);
             }
             if (rightValueSubL[2] != nullptr)
@@ -409,7 +465,7 @@ namespace svmale
                     snprintf(value_text, sizeof(value_text), "-- Bft");
                 lv_label_set_text(rightValueSubL[2], value_text);
                 lv_obj_set_style_text_color(rightValueSubL[2],
-                                            m.tws_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            m.tws_validity == ValueValidity::Valid ? value_color : muted_color,
                                             LV_PART_MAIN);
             }
             if (rightValueL[3] != nullptr)
@@ -420,7 +476,7 @@ namespace svmale
                     snprintf(value_text, sizeof(value_text), "---°");
                 lv_label_set_text(rightValueL[3], value_text);
                 lv_obj_set_style_text_color(rightValueL[3],
-                                            m.twd_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            m.twd_validity == ValueValidity::Valid ? value_color : muted_color,
                                             LV_PART_MAIN);
             }
             if (rightValueSubL[3] != nullptr)
@@ -430,7 +486,7 @@ namespace svmale
                 else
                     lv_label_set_text(rightValueSubL[3], "---");
                 lv_obj_set_style_text_color(rightValueSubL[3],
-                                            m.twd_validity == ValueValidity::Valid ? value_color : lv_color_hex(COLOR_MUTED),
+                                            m.twd_validity == ValueValidity::Valid ? value_color : muted_color,
                                             LV_PART_MAIN);
             }
         }
@@ -473,7 +529,7 @@ namespace svmale
         lv_obj_t *name = mklabel(mainc, "SV Malé     call sign DJ5057",
                                  &lv_font_montserrat_48);
         lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 24);
-        latL = mklabel(mainc, "--°--.---' -,", &lv_font_montserrat_48);
+        latL = mklabel(mainc, "--°--.---' -", &lv_font_montserrat_48);
         lv_obj_align(latL, LV_ALIGN_TOP_MID, 0, 220);
         lonL = mklabel(mainc, "---°--.---' -", &lv_font_montserrat_48);
         lv_obj_align(lonL, LV_ALIGN_TOP_MID, 0, 300);
@@ -559,14 +615,160 @@ namespace svmale
         lv_obj_center(txt);
     }
 
+    static lv_obj_t *settingsTabs[3] = {nullptr, nullptr, nullptr};
+
+    static void update_settings_tab_selection(int selected)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            if (settingsTabs[i] != nullptr)
+                lv_obj_set_style_bg_color(settingsTabs[i],
+                                          themed(i == selected ? COLOR_ACTIVE : COLOR_PANEL),
+                                          LV_PART_MAIN);
+        }
+    }
+
+    static lv_obj_t *backlightModeButtons[3] = {nullptr, nullptr, nullptr};
+    static void update_backlight_mode_selection()
+    {
+        const BacklightMode stored_mode = backlight_mode();
+        const int current = static_cast<int>(stored_mode);
+        for (int i = 0; i < 3; ++i)
+        {
+            if (backlightModeButtons[i] != nullptr)
+                lv_obj_set_style_bg_color(backlightModeButtons[i],
+                                          themed(i == current ? COLOR_ACTIVE : COLOR_PANEL),
+                                          LV_PART_MAIN);
+        }
+    }
+
+    static void backlight_mode_select_cb(lv_event_t *event)
+    {
+        const int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        if (selected == static_cast<int>(BacklightMode::On))
+            backlight_set_mode(BacklightMode::On);
+        update_backlight_mode_selection();
+    }
+
+    static lv_obj_t *themeButtons[2] = {nullptr, nullptr};
+
+    static void update_theme_selection()
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            if (themeButtons[i] != nullptr)
+                lv_obj_set_style_bg_color(themeButtons[i],
+                                          themed((i == 1) == night_theme ? COLOR_ACTIVE : COLOR_PANEL),
+                                          LV_PART_MAIN);
+        }
+    }
+
+    static bool remap_color(lv_color_t in, bool to_night, lv_color_t &out)
+    {
+        const uint32_t value = lv_color_to_u32(in) & 0xFFFFFF;
+        for (const ThemePair &pair : THEME_MAP)
+        {
+            if (value == (to_night ? pair.day : pair.night))
+            {
+                out = lv_color_hex(to_night ? pair.night : pair.day);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void remap_tree(lv_obj_t *obj, bool to_night)
+    {
+        if (obj == alarmc)
+            return;
+        lv_color_t out;
+        if (remap_color(lv_obj_get_style_bg_color(obj, LV_PART_MAIN), to_night, out))
+            lv_obj_set_style_bg_color(obj, out, LV_PART_MAIN);
+        if (remap_color(lv_obj_get_style_border_color(obj, LV_PART_MAIN), to_night, out))
+            lv_obj_set_style_border_color(obj, out, LV_PART_MAIN);
+        if (remap_color(lv_obj_get_style_text_color(obj, LV_PART_MAIN), to_night, out))
+            lv_obj_set_style_text_color(obj, out, LV_PART_MAIN);
+        if (remap_color(lv_obj_get_style_line_color(obj, LV_PART_MAIN), to_night, out))
+            lv_obj_set_style_line_color(obj, out, LV_PART_MAIN);
+        const uint32_t count = lv_obj_get_child_count(obj);
+        for (uint32_t i = 0; i < count; ++i)
+            remap_tree(lv_obj_get_child(obj, i), to_night);
+    }
+
+    // Colors only: never touches brightness, backlight mode, PWM, timeout or wake.
+    static void apply_theme(bool night)
+    {
+        if (night == night_theme)
+            return;
+        night_theme = night;
+        remap_tree(screen, night);
+        update_status_indicators();
+        update_time_display();
+        update_page_values();
+        update_theme_selection();
+    }
+
+    static void theme_select_cb(lv_event_t *event)
+    {
+        const int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        apply_theme(selected == 1);
+    }
+
+    // Layout only: the - / + buttons have no callbacks yet.
+    static lv_obj_t *display_adjust_row(int y, int minus_x, int btn_w, int btn_h, int value_w,
+                                        const char *value_text)
+    {
+        mkbutton(settingsBody, "-", minus_x, y, btn_w, btn_h, nullptr);
+        lv_obj_t *value = mklabel(settingsBody, value_text, &lv_font_montserrat_32);
+        lv_obj_set_width(value, value_w);
+        lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(value, minus_x + btn_w, y + (btn_h - 36) / 2);
+        mkbutton(settingsBody, "+", minus_x + btn_w + value_w, y, btn_w, btn_h, nullptr);
+        return value;
+    }
+
+    static void build_display_tab()
+    {
+        lv_obj_t *heading = mklabel(settingsBody, "HELLIGKEIT", &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_set_pos(heading, 24, 10);
+        display_adjust_row(40, 24, 150, 54, 196, "100 %");
+
+        heading = mklabel(settingsBody, "MODUS", &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_set_pos(heading, 24, 112);
+        const char *names[3] = {nullptr, "IMMER AN", "AUTOMATISCH AUS"};
+        for (int i = 1; i < 3; ++i)
+        {
+            backlightModeButtons[i] = mkbutton(settingsBody, names[i], 24 + (i - 1) * 256, 142, 240, 54,
+                                               backlight_mode_select_cb, i);
+        }
+
+        heading = mklabel(settingsBody, "DARSTELLUNG", &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_set_pos(heading, 24, 214);
+        themeButtons[0] = mkbutton(settingsBody, "TAG", 24, 244, 154, 54, theme_select_cb, 0);
+        themeButtons[1] = mkbutton(settingsBody, "NACHT", 195, 244, 154, 54, theme_select_cb, 1);
+        mkbutton(settingsBody, "AUTO", 366, 244, 154, 54, nullptr);
+        update_theme_selection();
+        update_backlight_mode_selection();
+    }
+
     static void settings_tab(lv_event_t *event)
     {
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        update_settings_tab_selection(selected);
         const char *content[] = {
-            "HELLIGKEIT\nTAG / NACHT\nBACKLIGHT: IMMER AN / AUTOMATISCH / IMMER AUS",
+            nullptr,
             "SCHIFFSNAME\nRUFZEICHEN\nEINHEITEN",
             "HALMET: OFFLINE\nNMEA 2000: OFFLINE\nGPS: NICHT VERFÜGBAR\nVERSIONEN / FEHLERZÄHLER"};
         lv_obj_clean(settingsBody);
+        for (int i = 0; i < 3; ++i)
+            backlightModeButtons[i] = nullptr;
+        themeButtons[0] = nullptr;
+        themeButtons[1] = nullptr;
+        if (selected == 0)
+        {
+            build_display_tab();
+            return;
+        }
         lv_obj_t *txt = mklabel(settingsBody, content[selected], &lv_font_montserrat_22);
         lv_obj_set_style_text_line_space(txt, 12, LV_PART_MAIN);
         lv_obj_set_pos(txt, 24, 24);
@@ -576,18 +778,19 @@ namespace svmale
     {
         clear_page(false);
         page_title("EINSTELLUNGEN");
-        mkbutton(mainc, "DISPLAY", 24, 64, 190, 54, settings_tab, 0);
-        mkbutton(mainc, "SCHIFF", 226, 64, 190, 54, settings_tab, 1);
-        mkbutton(mainc, "DIAGNOSE", 428, 64, 190, 54, settings_tab, 2);
+        settingsTabs[0] = mkbutton(mainc, "DISPLAY", 24, 64, 190, 54, settings_tab, 0);
+        settingsTabs[1] = mkbutton(mainc, "SCHIFF", 226, 64, 190, 54, settings_tab, 1);
+        settingsTabs[2] = mkbutton(mainc, "DIAGNOSE", 428, 64, 190, 54, settings_tab, 2);
+        update_settings_tab_selection(0);
         settingsBody = lv_obj_create(mainc);
         lv_obj_set_pos(settingsBody, 24, 138);
         lv_obj_set_size(settingsBody, 832, 380);
         style_panel(settingsBody);
-        lv_obj_t *txt = mklabel(settingsBody,
-                                "HELLIGKEIT\nTAG / NACHT\nBACKLIGHT: IMMER AN / AUTOMATISCH / IMMER AUS",
-                                &lv_font_montserrat_22);
-        lv_obj_set_style_text_line_space(txt, 12, LV_PART_MAIN);
-        lv_obj_set_pos(txt, 24, 24);
+        for (int i = 0; i < 3; ++i)
+            backlightModeButtons[i] = nullptr;
+        themeButtons[0] = nullptr;
+        themeButtons[1] = nullptr;
+        build_display_tab();
     }
 
     static void update_nav_selection()
@@ -595,7 +798,7 @@ namespace svmale
         for (int i = 0; i < NAV_ITEMS; ++i)
         {
             lv_obj_set_style_bg_color(navButtons[i],
-                                      lv_color_hex(i == current_page ? COLOR_ACTIVE : COLOR_PANEL),
+                                      themed(i == current_page ? COLOR_ACTIVE : COLOR_PANEL),
                                       LV_PART_MAIN);
         }
     }
@@ -738,6 +941,8 @@ namespace svmale
             style_panel(box);
             lv_obj_t *name = mklabel(box, names[i], &lv_font_montserrat_18, COLOR_MUTED);
             lv_obj_set_pos(name, 12, 10);
+            if (i == 1)
+                depthNameL = name;
             rightValueL[i] = mklabel(box, values[i], &lv_font_montserrat_32);
             lv_obj_align(rightValueL[i], LV_ALIGN_CENTER, 0, 12);
             if (i == 2 || i == 3)
@@ -808,10 +1013,12 @@ namespace svmale
         lv_obj_clear_flag(alarmc, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clean(alarmc);
         lv_obj_set_style_bg_color(alarmc, lv_color_hex(alarm_color(front)), LV_PART_MAIN);
+        theme_locked_day = true;
         lv_obj_t *txt = mklabel(alarmc, alarm_text(front), &lv_font_montserrat_48);
         lv_obj_set_style_text_align(txt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(txt);
         mkbutton(alarmc, "HORN QUITTIEREN", 260, 420, 504, 100, ack);
+        theme_locked_day = false;
         backlight_alarm(true);
     }
 
@@ -834,7 +1041,7 @@ namespace svmale
         lv_obj_add_flag(alarmc, LV_OBJ_FLAG_HIDDEN);
 
         show_page(PAGE_HOME);
-        set_menu_visible(true);
+        set_menu_visible(false);
     }
 
     void ui_set_model(const Model &value)
