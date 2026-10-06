@@ -714,16 +714,50 @@ namespace svmale
         apply_theme(selected == 1);
     }
 
-    // Layout only: the - / + buttons have no callbacks yet.
+    // TEMPORARY DIAGNOSTIC: PWM direction test, no NVS, no persistence.
+    static int testBrightness = 100;
+    static lv_obj_t *testValueLabel = nullptr;
+    static lv_obj_t *testInfoLabel = nullptr;
+
+    static void test_brightness_refresh(bool apply)
+    {
+        const int pwm = 97 - (testBrightness * 97 / 100);
+        if (apply)
+            backlight_test_pwm(static_cast<uint8_t>(testBrightness));
+        char buf[40];
+        if (testValueLabel)
+        {
+            snprintf(buf, sizeof(buf), "%d %%", testBrightness);
+            lv_label_set_text(testValueLabel, buf);
+        }
+        if (testInfoLabel)
+        {
+            snprintf(buf, sizeof(buf), "HELLIGKEIT: %d %%   PWM: %d", testBrightness, pwm);
+            lv_label_set_text(testInfoLabel, buf);
+        }
+    }
+
+    static void test_brightness_cb(lv_event_t *event)
+    {
+        const int delta = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        int v = testBrightness + delta;
+        if (v < 10)
+            v = 10;
+        if (v > 100)
+            v = 100;
+        testBrightness = v;
+        test_brightness_refresh(true);
+    }
+
     static lv_obj_t *display_adjust_row(int y, int minus_x, int btn_w, int btn_h, int value_w,
                                         const char *value_text)
     {
-        mkbutton(settingsBody, "-", minus_x, y, btn_w, btn_h, nullptr);
+        mkbutton(settingsBody, "-", minus_x, y, btn_w, btn_h, test_brightness_cb, -10);
         lv_obj_t *value = mklabel(settingsBody, value_text, &lv_font_montserrat_32);
         lv_obj_set_width(value, value_w);
         lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_pos(value, minus_x + btn_w, y + (btn_h - 36) / 2);
-        mkbutton(settingsBody, "+", minus_x + btn_w + value_w, y, btn_w, btn_h, nullptr);
+        mkbutton(settingsBody, "+", minus_x + btn_w + value_w, y, btn_w, btn_h, test_brightness_cb, 10);
         return value;
     }
 
@@ -731,7 +765,10 @@ namespace svmale
     {
         lv_obj_t *heading = mklabel(settingsBody, "HELLIGKEIT", &lv_font_montserrat_22, COLOR_MUTED);
         lv_obj_set_pos(heading, 24, 10);
-        display_adjust_row(40, 24, 150, 54, 196, "100 %");
+        testValueLabel = display_adjust_row(40, 24, 150, 54, 196, "100 %");
+        testInfoLabel = mklabel(settingsBody, "", &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_set_pos(testInfoLabel, 200, 10);
+        test_brightness_refresh(false);
 
         heading = mklabel(settingsBody, "MODUS", &lv_font_montserrat_22, COLOR_MUTED);
         lv_obj_set_pos(heading, 24, 112);

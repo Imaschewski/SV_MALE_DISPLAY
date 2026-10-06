@@ -8,6 +8,7 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "lvgl_port.h"
+#include "backlight.h"
 
 static const char *TAG = "lv_port";
 static SemaphoreHandle_t lvgl_mux = NULL;
@@ -38,13 +39,23 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     uint16_t touch_y = 0;
     uint8_t touch_cnt = 0;
 
+    static bool swallowing_touch = false;
     esp_lcd_touch_read_data(s_touch_handle);
     bool pressed = esp_lcd_touch_get_coordinates(s_touch_handle, &touch_x, &touch_y, NULL, &touch_cnt, 1);
     if (pressed && (touch_cnt > 0)) {
+        // A touch that wakes a dark display is consumed until released.
+        if (svmale::backlight_note_touch()) {
+            swallowing_touch = true;
+        }
+        if (swallowing_touch) {
+            data->state = LV_INDEV_STATE_RELEASED;
+            return;
+        }
         data->point.x = touch_x;
         data->point.y = touch_y;
         data->state = LV_INDEV_STATE_PRESSED;
     } else {
+        swallowing_touch = false;
         data->state = LV_INDEV_STATE_RELEASED;
     }
 }

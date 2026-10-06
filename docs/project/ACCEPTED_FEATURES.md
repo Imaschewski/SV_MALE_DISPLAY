@@ -21,6 +21,10 @@ On 2026-10-02, the user confirmed `ACCEPTED ON HARDWARE`: the deterministic Synt
 
 On 2026-10-04, the user confirmed `ACCEPTED ON HARDWARE`: the N2K network icon is shown as `N2K` text, `Local Time` precedes the existing local-time value, and existing status functionality is unchanged. This acceptance covers the status-bar presentation only.
 
+## Restored Integrated Hardware State
+
+On 2026-10-04, the user confirmed `ACCEPTED ON HARDWARE` for the restored state: normal startup without a white screen, visible orange synthetic data and `TESTDATEN`, stable Burger-Menü behavior and Hauptbildschirm resizing, stable access to all menu screens, and a Schubladen-Menü that fully collapses with only its Schubladen-Griff visible. The accepted Statusleiste labels, comma-free latitude, depth warning, TWS Beaufort line, and TWD compass text also remain working. HOME startup coordinate visibility, coordinate font enlargement, inactivity return, and broader synthetic coverage remain unresolved; see `KNOWN_BUGS.md`.
+
 ## MOTOR Characterization
 
 At `7d1702e`, the MOTOR page is titled `MOTOR` and displays three panels:

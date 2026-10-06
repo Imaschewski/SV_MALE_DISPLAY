@@ -51,14 +51,46 @@ The checkpoint script appends an entry here only after the exact provisional SHA
 - Latin characters including `é`, `ä`, and `ü` are recorded as working on hardware; extra characters are supplied by `src/sv_latin_fonts.c`.
 - The legacy working state records the next HOME iteration as title/call sign, latitude before longitude, maximum fitting coordinate size, and N2K-gated coordinates. The `7d1702e` baseline supersedes the old commit anchor; confirm this iteration's final visible details against the accepted implementation when regression cases are formalized.
 
-## Current iteration: `HARDWARE_ACCEPTED`
+## Accepted UI Terminology
 
-Acceptance phrase: `ACCEPTED ON HARDWARE` (2026-10-02).
+Use these terms consistently in future feature work, implementation plans, reviews, bug reports, and documentation:
 
-- The deterministic SyntheticDataProvider visibly supplies TESTDATEN on HOME, MOTOR, and TANKS; synthetic values are orange.
-- The display starts, HOME works, and page/menu switching remains stable while synthetic updates continue.
-- Remaining limitation: synthetic demo data does not yet cover every intended page. See `KNOWN_BUGS.md` (KB-003).
-- HALMET, UART, and NMEA 2000 integrations remain unstarted. Accepted architecture is unchanged.
+| Term | Definition |
+| --- | --- |
+| Statusleiste | Top status bar across the full display width. |
+| Burger-Menü | Left navigation menu, including collapsed and expanded states. |
+| Schubladen-Menü | Right-side area with the four information tiles on HOME. |
+| Hauptbildschirm | Central content area used by the currently active screen. |
+
+Screen names: HOME-Screen, MOTOR-Screen, TANKS-Screen, WETTER-Screen, GRAPHEN-Screen, ALARME-Screen, and SETUP-Screen.
+
+## Current Restored Hardware State: `HARDWARE_ACCEPTED`
+
+User hardware review: `ACCEPTED ON HARDWARE`, 2026-10-04. This describes the restored working state; no checkpoint commit is implied.
+
+### Working and Accepted
+
+- Display starts normally without a white screen; orange synthetic test data and the `TESTDATEN` indication are visible.
+- The Burger-Menü responds, can be shown/hidden, and the Hauptbildschirm resizes with it.
+- The Schubladen-Menü works and collapses completely; only the Schubladen-Griff remains visible when collapsed.
+- All menu screens open without a crash.
+- Statusleiste shows `N2K` instead of the network icon and `Local Time` before the local-time value.
+- Latitude has no trailing comma.
+- Depth warning, TWS Beaufort line, and TWD compass text work as currently implemented.
+- HALMET, UART, and NMEA 2000 integration have not started; accepted architecture is unchanged.
+
+### Unresolved
+
+- After upload/reset, HOME is selected but coordinate content is initially not visible; coordinates appear after pressing the Burger-Symbol.
+- Coordinate font enlargement was not successfully completed.
+- Five-minute inactivity return to HOME is not confirmed as implemented.
+- Synthetic test-data coverage remains incomplete on some intended screens (KB-003).
+
+### Rejected Attempt and Next Sequence
+
+- The combined HOME startup/order/font-transform attempt caused a white screen and was undone. Do not repeat object-transform scaling, combine these fixes, or change HOME construction order without first proving the cause.
+- Address remaining HOME issues separately: (1) show existing coordinates immediately after reset, (2) safely enlarge the coordinate font, (3) implement and verify inactivity return.
+- For each visual UI iteration use: code change → build → upload → hardware test → stop.
 
 ## Status Bar Hardware Acceptance (2026-10-04)
 
