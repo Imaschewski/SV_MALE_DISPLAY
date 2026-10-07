@@ -160,36 +160,57 @@ Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
 - Helligkeit und Darstellung sind dauerhaft getrennte Belange: TAG, NACHT, AUTO und MODUS ändern die Helligkeit nie.
 - Offen: Helligkeit ist noch nicht in NVS persistiert (nach Reset 100 %), `backlight_test_pwm` ist noch eine Testfunktion und nicht an `day`/`night`/Modus/Alarm/Wake angebunden; AUTO unter DARSTELLUNG und AUTOMATISCH AUS ohne Funktion.
 
-## Hardware-akzeptierter MOTOR-Screen (Baseline, 2026-10-07)
+## Hardware-akzeptierte MOTOR- und TANKS-Screens (Baseline, 2026-10-07)
 
-Nutzerbestätigung: `ACCEPTED ON HARDWARE`. Nur UI in `src/ui.cpp` (`show_motor()`, `update_page_values()`, `style_rpm_gauge()`); nicht neu gestalten.
+Nutzerbestätigung: `ACCEPTED ON HARDWARE`. Nur UI in `src/ui.cpp` (`show_motor()`, `show_tanks()`, `build_tank()`, `update_tank()`, `update_page_values()`, `style_rpm_gauge()`); nicht neu gestalten. Änderungen nur nach ausdrücklicher Freigabe.
 
-Drehzahlanzeige (links, ca. zwei Drittel des Screens):
+### MOTOR – Drehzahlanzeige (links, ca. zwei Drittel des Screens)
 
-- Großes analoges Rundinstrument (LVGL Scale, ca. 400 px) mit sichtbarer Nadel und Nabe.
+- Großes analoges Rundinstrument (LVGL Scale, ca. 400 px), kreisförmige Erscheinung, kein rechteckiger Rahmen.
+- Sichtbare Nadel mit Nabe.
 - Skala 0–3000 U/min, 270°, Hauptmarken alle 500 mit Beschriftung 0, 500 … 3000, Nebenmarken alle 100.
 - Beschriftungen liegen außerhalb des Tick-Rings und verdecken keine Marken.
-- Kein rechteckiger Rahmen um das Instrument.
 - Digitaler RPM-Wert in der Mitte, darunter `U/min` und Maschinenstunden.
 - Datenquelle unverändert: `m.rpm`, `m.hours`; Nadelwert auf 0–3000 begrenzt.
-- Synthetische Werte bleiben orange.
 
-Dieseltank (rechts, einziges Element der rechten Seite):
+### Tank-Darstellung (gemeinsam für MOTOR-Diesel, TANKS-Wasser, TANKS-Diesel)
 
-- Kein ABGAS- und kein AUSSEN-Feld mehr.
-- Rechteckiger, aufrechter Tank mit Rahmen; Beschriftung `DIESEL` darüber.
-- Füllstand proportional zu `m.diesel_percent` (0–100 % begrenzt), Oberfläche als stilisierte Welle (nicht animiert), Füllung bleibt innerhalb des Tanks.
-- Prozentwert `XX %` im Flüssigkeitsbereich zentriert.
-- Darunter `XX l / 150 l` (Liter = Prozent × 150 / 100, gerundet; kein neues Datenfeld).
-- Füllfarbe: ab 30 % normal (gedämpft, teiltransparent), unter 30 % orange (`0xF2A03D`), unter 15 % rot (`0xC62828`); nur die Flüssigkeit wird eingefärbt.
-- DAY und NIGHT unterstützt.
+- Gemeinsamer Code `build_tank()` / `update_tank()`; aufrechter, rechteckiger Tank, Rahmen 2 px, gedämpftes Grau (`COLOR_MUTED`), geringe Auffälligkeit in DAY und NIGHT.
+- Füllstand proportional (0–100 % begrenzt), Oberfläche als stilisierte Welle (dekorativ, nicht animiert), Füllung bleibt im Tank.
+- Prozentwert `XX %` im Flüssigkeitsbereich zentriert; darunter `XX l / 150 l`.
+- Schwellen: ab 30 % normal, unter 30 % und ab 15 % Warnung (orange), unter 15 % kritisch (rot `0xC62828`, deckend). Nur die Flüssigkeit wird eingefärbt.
+- Hierarchie: Normal → Orange → Rot.
+- DAY: Wasser blau `0x3A7CA5`, Diesel amber `0xA8691A` (je 60 % Deckkraft); Warnung `0xF2A03D` deckend.
+- NIGHT: Wasser `0x7A1E18`, Diesel `0x9C4A22` (je 60 %); Warnung gedämpftes Dunkelorange `0x8C5A0C` mit 70 % Deckkraft (akzeptiert); Kritisch rot wie DAY.
+
+### TANKS-Screen
+
+- WASSER links, DIESEL rechts, gleiche Größe (256×330 px), gleiche Abstände und Typografie, nur diese zwei Tanks.
+- Gleiche Visualisierung, Schwellen, Prozentplatzierung, Literanzeige und Rahmenstil wie MOTOR-Tank.
+
+### DAY / NIGHT
+
+- DAY-Baseline und aktuelle NIGHT-Palette B bleiben geschützt; Tank-Warnverhalten in NIGHT akzeptiert.
+- Helligkeit bleibt unabhängig von DAY/NIGHT.
+
+### Synthetische Daten (nur UI-Bewertung)
+
+- Bei `synthetic_data` laufen die Tanks mit einem deterministischen 60-s-Dreieckszyklus 35 % ↔ 10 % (`tank_test_level()`): MOTOR-Diesel und TANKS-Diesel gleich (Offset 17 s), TANKS-Wasser Offset 0 s. TESTDATEN-Kennzeichnung und orange Testwerte bleiben.
+
+Nicht akzeptiert, weiterhin Platzhalter:
+
+- reale Tankkapazitäten (150 l für Diesel und Wasser ist nur angenommen, aus Modell-Default und Testdaten abgeleitet)
+- Sensorkalibrierung, Tankkalibrierkurven, Sendermapping
+- reale Diesel- und Wassermengenberechnung
+- finale NMEA-2000-Integration und endgültige Datenquellenzuordnung
+- Finales Simulationsverhalten ist ebenfalls nicht akzeptiert; die synthetischen Tankdaten können später entfernt werden. Siehe ACCEPTED_FEATURES.md.
+
+Akzeptierte Baseline: Layout, Visualisierung, Farblogik, Warnlogik, Tankverhalten, analoges Drehzahlkonzept. Spätere Kalibrierarbeit muss die akzeptierte UI erhalten, sofern nicht ausdrücklich freigegeben.
 
 Schutzregeln:
 
-- DAY-Baseline, NIGHT-Palette B, DISPLAY-Architektur und die Trennung Helligkeit/Darstellung bleiben unverändert.
 - AppModel, SyntheticDataProvider und bestehende Datenquellen bleiben unverändert.
-- Änderungen am MOTOR-Screen nur nach ausdrücklicher Freigabe.
-
+- DISPLAY-Architektur und Trennung Helligkeit/Darstellung bleiben unverändert.
 ## Geschützte Dateien
 
 Während normaler UI-Iterationen nicht verändern:

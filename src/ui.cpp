@@ -129,15 +129,26 @@ namespace svmale
     static lv_obj_t *motorScale = nullptr;
     static lv_obj_t *motorNeedle = nullptr;
     static constexpr float RPM_MAX = 3000.0f;
-    static lv_obj_t *motorTankL = nullptr;
-    static lv_obj_t *motorTankLitersL = nullptr;
-    static constexpr int TANK_COLS = 24;
-    static lv_obj_t *motorTankCols[TANK_COLS] = {};
+    struct TankView
+    {
+        static constexpr int MAX_COLS = 32;
+        int cols = 24, w = 144, h = 274;
+        lv_obj_t *col[MAX_COLS] = {};
+        lv_obj_t *pct = nullptr;
+        lv_obj_t *liters = nullptr;
+    };
+    static TankView motorTank, waterTank, tanksDiesel;
     static constexpr int TANK_WAVE_AMP = 5;
-    static constexpr int TANK_INNER_W = 144;
-    static constexpr int TANK_INNER_H = 274;
-    static lv_obj_t *dieselTankL = nullptr;
-    static lv_obj_t *freshwaterTankL = nullptr;
+    static constexpr int TANK_BORDER = 2;
+    static constexpr int TANK_CAPACITY_L = 150;
+
+    static void reset_tank(TankView &t)
+    {
+        for (int i = 0; i < TankView::MAX_COLS; ++i)
+            t.col[i] = nullptr;
+        t.pct = nullptr;
+        t.liters = nullptr;
+    }
     static lv_obj_t *graphBody = nullptr;
     static lv_obj_t *alarmBody = nullptr;
     static lv_obj_t *settingsBody = nullptr;
@@ -362,12 +373,9 @@ namespace svmale
         motorHoursL = nullptr;
         motorScale = nullptr;
         motorNeedle = nullptr;
-        motorTankL = nullptr;
-        motorTankLitersL = nullptr;
-        for (int i = 0; i < TANK_COLS; ++i)
-            motorTankCols[i] = nullptr;
-        dieselTankL = nullptr;
-        freshwaterTankL = nullptr;
+        reset_tank(motorTank);
+        reset_tank(waterTank);
+        reset_tank(tanksDiesel);
         graphBody = nullptr;
         alarmBody = nullptr;
         settingsBody = nullptr;
@@ -415,6 +423,117 @@ namespace svmale
         if (value_label != nullptr)
             *value_label = val;
         return panel;
+    }
+
+    // Deterministic temporary test level: 35 % -> 10 % -> 35 % every 60 s.
+    static float tank_test_level(uint32_t offset_ms)
+    {
+        const float t = static_cast<float>((millis() + offset_ms) % 60000U) / 1000.0f;
+        const float tri = t < 30.0f ? t / 30.0f : (60.0f - t) / 30.0f;
+        return 35.0f - 25.0f * tri;
+    }
+
+    static void build_tank(TankView &t, const char *name, int cx, int top, int cols, int w, int h)
+    {
+        t.cols = cols;
+        t.w = w;
+        t.h = h;
+        lv_obj_t *label = mklabel(mainc, name, &lv_font_montserrat_24, COLOR_MUTED);
+        lv_obj_set_width(label, 200);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(label, cx - 100, top);
+        lv_obj_t *tank = lv_obj_create(mainc);
+        lv_obj_set_pos(tank, cx - (w + 2 * TANK_BORDER) / 2, top + 36);
+        lv_obj_set_size(tank, w + 2 * TANK_BORDER, h + 2 * TANK_BORDER);
+        style_panel(tank);
+        lv_obj_set_style_border_color(tank, themed(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_border_width(tank, TANK_BORDER, LV_PART_MAIN);
+        for (int i = 0; i < cols; ++i)
+        {
+            lv_obj_t *c = lv_obj_create(tank);
+            square(c);
+            lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
+            lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+            t.col[i] = c;
+        }
+        t.pct = mklabel(tank, "-- %", &lv_font_montserrat_32);
+        lv_obj_set_width(t.pct, w);
+        lv_obj_set_style_text_align(t.pct, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        t.liters = mklabel(mainc, "-- l / 150 l", &lv_font_montserrat_24);
+        lv_obj_set_width(t.liters, 200);
+        lv_obj_set_style_text_align(t.liters, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(t.liters, cx - 100, top + 36 + h + 2 * TANK_BORDER + 12);
+    }
+
+    static void update_tank(TankView &t, float pct, bool water, lv_color_t value_color)
+    {
+        if (t.pct == nullptr)
+            return;
+        if (!(pct > 0.0f))
+            pct = 0.0f;
+        if (pct > 100.0f)
+            pct = 100.0f;
+        const int level_h = static_cast<int>(t.h * pct / 100.0f + 0.5f);
+        // >= 30 % normal, 15..30 % orange, < 15 % red; applies to the liquid only.
+        uint32_t fill_hex;
+        lv_opa_t fill_opa = LV_OPA_60;
+        if (pct < 15.0f)
+        {
+            fill_hex = 0xC62828;
+            fill_opa = LV_OPA_COVER;
+        }
+        else if (pct < 30.0f)
+        {
+            fill_hex = night_theme ? 0x8C5A0C : 0xF2A03D;
+            fill_opa = night_theme ? LV_OPA_70 : LV_OPA_COVER;
+        }
+        else if (night_theme)
+        {
+            fill_hex = water ? 0x7A1E18 : 0x9C4A22;
+        }
+        else
+        {
+            fill_hex = water ? 0x3A7CA5 : 0xA8691A;
+        }
+        const lv_color_t fill = lv_color_hex(fill_hex);
+        const int col_w = t.w / t.cols;
+        const int base = level_h < TANK_WAVE_AMP ? TANK_WAVE_AMP
+                         : (level_h > t.h - TANK_WAVE_AMP ? t.h - TANK_WAVE_AMP : level_h);
+        for (int i = 0; i < t.cols; ++i)
+        {
+            if (level_h <= 0)
+            {
+                lv_obj_add_flag(t.col[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            int h = base + static_cast<int>(lroundf(TANK_WAVE_AMP * sinf(i * 12.5663706f / t.cols)));
+            if (h > t.h)
+                h = t.h;
+            if (h < 1)
+                h = 1;
+            lv_obj_clear_flag(t.col[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_size(t.col[i], col_w, h);
+            lv_obj_set_pos(t.col[i], i * col_w, t.h - h);
+            lv_obj_set_style_bg_color(t.col[i], fill, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(t.col[i], fill_opa, LV_PART_MAIN);
+        }
+        char text[24];
+        snprintf(text, sizeof(text), "%.0f %%", pct);
+        lv_label_set_text(t.pct, text);
+        lv_obj_set_style_text_color(t.pct, pct >= 30.0f ? value_color : themed(COLOR_TEXT), LV_PART_MAIN);
+        int cy = t.h - level_h / 2;
+        if (cy < 24)
+            cy = 24;
+        if (cy > t.h - 24)
+            cy = t.h - 24;
+        lv_obj_align(t.pct, LV_ALIGN_TOP_MID, 0, cy - 20);
+        snprintf(text, sizeof(text), "%.0f l / %d l", floorf(pct * TANK_CAPACITY_L / 100.0f + 0.5f),
+                 TANK_CAPACITY_L);
+        lv_label_set_text(t.liters, text);
+        lv_obj_set_style_text_color(t.liters, value_color, LV_PART_MAIN);
     }
 
     static void update_page_values()
@@ -526,76 +645,10 @@ namespace svmale
             lv_scale_set_line_needle_value(motorScale, motorNeedle, 170, static_cast<int32_t>(rpm));
             lv_obj_set_style_line_color(motorNeedle, value_color, LV_PART_MAIN);
         }
-        if (motorTankL != nullptr)
-        {
-            float pct = m.diesel_percent;
-            if (!(pct > 0.0f))
-                pct = 0.0f;
-            if (pct > 100.0f)
-                pct = 100.0f;
-            const int level_h = static_cast<int>(TANK_INNER_H * pct / 100.0f + 0.5f);
-            // >= 30 % normal, 15..30 % orange, < 15 % red; applies to the liquid only.
-            lv_color_t fill = themed(COLOR_MUTED);
-            lv_opa_t fill_opa = LV_OPA_60;
-            if (pct < 15.0f)
-            {
-                fill = lv_color_hex(0xC62828);
-                fill_opa = LV_OPA_COVER;
-            }
-            else if (pct < 30.0f)
-            {
-                fill = lv_color_hex(0xF2A03D);
-                fill_opa = LV_OPA_COVER;
-            }
-            const int base = level_h < TANK_WAVE_AMP ? TANK_WAVE_AMP
-                             : (level_h > TANK_INNER_H - TANK_WAVE_AMP ? TANK_INNER_H - TANK_WAVE_AMP : level_h);
-            for (int i = 0; i < TANK_COLS; ++i)
-            {
-                if (level_h <= 0)
-                {
-                    lv_obj_add_flag(motorTankCols[i], LV_OBJ_FLAG_HIDDEN);
-                    continue;
-                }
-                int h = base + static_cast<int>(lroundf(TANK_WAVE_AMP * sinf(i * 6.2831853f / 12.0f)));
-                if (h > TANK_INNER_H)
-                    h = TANK_INNER_H;
-                if (h < 1)
-                    h = 1;
-                lv_obj_clear_flag(motorTankCols[i], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_set_size(motorTankCols[i], TANK_INNER_W / TANK_COLS, h);
-                lv_obj_set_pos(motorTankCols[i], i * (TANK_INNER_W / TANK_COLS), TANK_INNER_H - h);
-                lv_obj_set_style_bg_color(motorTankCols[i], fill, LV_PART_MAIN);
-                lv_obj_set_style_bg_opa(motorTankCols[i], fill_opa, LV_PART_MAIN);
-            }
-            snprintf(value_text, sizeof(value_text), "%.0f %%", pct);
-            lv_label_set_text(motorTankL, value_text);
-            lv_obj_set_style_text_color(motorTankL,
-                                        pct >= 30.0f ? value_color : themed(COLOR_TEXT), LV_PART_MAIN);
-            int cy = TANK_INNER_H - level_h / 2;
-            if (cy < 24)
-                cy = 24;
-            if (cy > TANK_INNER_H - 24)
-                cy = TANK_INNER_H - 24;
-            lv_obj_align(motorTankL, LV_ALIGN_TOP_MID, 0, cy - 20);
-            if (motorTankLitersL != nullptr)
-            {
-                snprintf(value_text, sizeof(value_text), "%.0f l / 150 l", floorf(pct * 150.0f / 100.0f + 0.5f));
-                lv_label_set_text(motorTankLitersL, value_text);
-                lv_obj_set_style_text_color(motorTankLitersL, value_color, LV_PART_MAIN);
-            }
-        }
-        if (dieselTankL != nullptr)
-        {
-            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.diesel_percent, m.diesel);
-            lv_label_set_text(dieselTankL, value_text);
-            lv_obj_set_style_text_color(dieselTankL, value_color, LV_PART_MAIN);
-        }
-        if (freshwaterTankL != nullptr)
-        {
-            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.fresh_percent, m.fresh);
-            lv_label_set_text(freshwaterTankL, value_text);
-            lv_obj_set_style_text_color(freshwaterTankL, value_color, LV_PART_MAIN);
-        }
+        update_tank(motorTank, m.synthetic_data ? tank_test_level(17000) : m.diesel_percent, false, value_color);
+        update_tank(waterTank, m.synthetic_data ? tank_test_level(0) : m.fresh_percent, true, value_color);
+        update_tank(tanksDiesel, m.synthetic_data ? tank_test_level(17000) : m.diesel_percent, false,
+                    value_color);
     }
 
     static void show_home()
@@ -699,35 +752,7 @@ namespace svmale
         motorHoursL = mklabel(panel, "---.- h", &lv_font_montserrat_22);
         lv_obj_align(motorHoursL, LV_ALIGN_CENTER, 0, 136);
 
-        // Stylized diesel tank, right third.
-        lv_obj_t *tankLabel = mklabel(mainc, "DIESEL", &lv_font_montserrat_24, COLOR_MUTED);
-        lv_obj_set_width(tankLabel, 160);
-        lv_obj_set_style_text_align(tankLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_pos(tankLabel, 733 - 80, 76);
-        lv_obj_t *tank = lv_obj_create(mainc);
-        lv_obj_set_pos(tank, 733 - 75, 112);
-        lv_obj_set_size(tank, TANK_INNER_W + 6, TANK_INNER_H + 6);
-        style_panel(tank);
-        lv_obj_set_style_border_color(tank, themed(COLOR_TEXT), LV_PART_MAIN);
-        lv_obj_set_style_border_width(tank, 3, LV_PART_MAIN);
-        for (int i = 0; i < TANK_COLS; ++i)
-        {
-            lv_obj_t *col = lv_obj_create(tank);
-            square(col);
-            lv_obj_set_style_bg_opa(col, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-            lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
-            lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
-            motorTankCols[i] = col;
-        }
-        motorTankL = mklabel(tank, "-- %", &lv_font_montserrat_32);
-        lv_obj_set_width(motorTankL, TANK_INNER_W);
-        lv_obj_set_style_text_align(motorTankL, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        motorTankLitersL = mklabel(mainc, "-- l / 150 l", &lv_font_montserrat_24);
-        lv_obj_set_width(motorTankLitersL, 200);
-        lv_obj_set_style_text_align(motorTankLitersL, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_pos(motorTankLitersL, 733 - 100, 404);
+        build_tank(motorTank, "DIESEL", 733, 76, 24, 144, 274);
         update_page_values();
     }
 
@@ -735,8 +760,8 @@ namespace svmale
     {
         clear_page(false);
         page_title("TANKSTÄNDE");
-        info_panel(110, 85, 270, 390, "DIESEL", "-- %\n-- l", &dieselTankL);
-        info_panel(500, 85, 270, 390, "FRISCHWASSER", "-- %\n-- l", &freshwaterTankL);
+        build_tank(waterTank, "WASSER", 230, 70, 32, 256, 330);
+        build_tank(tanksDiesel, "DIESEL", 650, 70, 32, 256, 330);
         update_page_values();
     }
 
