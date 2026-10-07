@@ -1,4 +1,4 @@
-﻿#include <Arduino.h>
+#include <Arduino.h>
 #include "rgb_lcd_port.h"
 #include "touch.h"
 #include "gt911.h"
@@ -48,6 +48,7 @@ static void copy_synthetic_model_to_ui()
     if (app_model.wind_gust_knots.try_get(value)) ui_model.gust = value;
     if (app_model.true_wind_angle_degrees.try_get(value)) ui_model.twa = value;
     if (app_model.true_wind_direction_degrees.try_get(value)) ui_model.twd = value;
+    if (app_model.pressure_hectopascals.try_get(value)) ui_model.pressure = value;
     if (app_model.engine_rpm.try_get(value)) ui_model.rpm = value;
     if (app_model.engine_hours.try_get(value)) ui_model.hours = value;
     if (app_model.engine_exhaust_temperature_celsius.try_get(value)) ui_model.exhaust_temperature = value;

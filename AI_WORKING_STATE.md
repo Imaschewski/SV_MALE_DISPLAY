@@ -242,3 +242,37 @@ Während normaler UI-Iterationen nicht verändern:
 - Keine Änderung an funktionierenden Hardwaretreibern ohne nachgewiesenen Hardwarefehler.
 - Kein Fontwechsel für die gesamte UI.
 - Keine erfundenen Layouts, Datenquellen oder Alarmregeln.
+
+## Hardware-akzeptierter GRAPHEN-Screen (Baseline, 2026-10-07)
+
+Nutzerbestätigung: `ACCEPTED ON HARDWARE`. Nur UI in `src/ui.cpp` (`show_graphs()`, `graph_refresh()`, `graph_layout()`, `graph_place_labels()`); Änderungen nur nach ausdrücklicher Freigabe. Künftige History-Speicherung muss diese UI erhalten.
+
+Tabs: BAROMETER, TWS, TWA (ein gemeinsames Chart-Widget, Verlauf bleibt beim Tabwechsel erhalten).
+
+Allgemein:
+
+- Responsive Breite: Das Diagramm füllt die Breite des Hauptbildschirms und wird bei eingeklapptem Burger-Menü breiter (zentraler `mainc`-Resize-Handler). Der gleiche Zeitraum wird nur höher aufgelöst; keine zusätzliche Historie wird sichtbar.
+- Seitentitel GRAPHEN entfernt, Tabs oben, Diagramm nutzt die gewonnene Höhe.
+- Achsenbeschriftungen akzeptiert (Y: `DRUCK [hPa]`, `TWS [kn]`, `TWA [°]`); MIN/MAX-Zeile entfernt; aktueller Wert mit Einheit bleibt.
+- Jede horizontale Gitterlinie hat ein passendes Y-Label, jede vertikale Gitterlinie ein Zeitlabel.
+
+Zeitauswahl:
+
+- ZEIT ist der Bedienknopf für den Zeitraum; Auswahl 1 h, 3 h, 12 h, 24 h; Zeitlabels (`-60 min … JETZT` bzw. `-3 h … JETZT` usw.).
+- UI-Konzept akzeptiert. Die Speicherung ist NICHT akzeptiert: die Auswahl ändert nur Skala und Labels, die vorhandene 10-Minuten-Vorschau füllt nur den rechten Teil.
+
+Y-Skalen:
+
+- BAROMETER: dynamisch aus dem angezeigten Zeitraum, Untergrenze abgerundet, Obergrenze aufgerundet, 5-hPa-Raster (größere Vielfache bei großen Spannen).
+- TWS: Untergrenze fest 0 kn, Obergrenze dynamisch aufgerundet, 5-/10-kn-Raster (bei sehr großen Werten 20/50).
+- TWA: fest 0–360° (0/90/180/270/360), Wrap-Behandlung: keine falsche Linie über die 0°/360°-Grenze.
+
+Synthetische Graphdaten: nur zur UI-Bewertung akzeptiert, nicht final (u. a. synthetischer Luftdruck in `synthetic_data_provider.cpp`).
+
+Ausdrücklich NICHT akzeptiert:
+
+- displaylokale History-Speicherung, 36-h-Ringpuffer, Langzeit-Retention
+- Sampling-Architektur (derzeit lokale Vorschau: 120 Punkte, 5 s, ca. 10 min, nur RAM)
+- HALMET-History, RequestHistory-Protokoll
+- Flash-/NVS-Persistenz
+- finale NMEA-2000-Graphintegration, finales Graph-Datenmodell

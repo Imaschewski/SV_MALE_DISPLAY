@@ -150,6 +150,32 @@ namespace svmale
         t.liters = nullptr;
     }
     static lv_obj_t *graphBody = nullptr;
+    // Local GRAPHEN preview history only (not the final HistoryStore).
+    static constexpr int GRAPH_POINTS = 120;
+    static constexpr uint32_t GRAPH_SAMPLE_MS = 5000;
+    static float graphHist[3][GRAPH_POINTS];
+    static int graphHead = 0;
+    static int graphCount = 0;
+    static int graphSel = 0;
+    static lv_obj_t *graphChart = nullptr;
+    static lv_chart_series_t *graphSeries = nullptr;
+    static lv_obj_t *graphNameL = nullptr;
+    static lv_obj_t *graphValueL = nullptr;
+    static lv_obj_t *graphSpanL = nullptr;
+    static lv_obj_t *graphYTitleL = nullptr;
+    static lv_obj_t *graphXTitleL = nullptr;
+    // UI-only time-range selection; does not affect history or sampling.
+    static int graphRangeSel = 0;
+    static lv_obj_t *graphXBtn = nullptr;
+    static lv_obj_t *graphRangePopup = nullptr;
+    static lv_obj_t *graphRangeBtns[4] = {nullptr, nullptr, nullptr, nullptr};
+    static constexpr int GRAPH_CHART_Y = 80;
+    static constexpr int GRAPH_CHART_H = 284;
+    static lv_obj_t *graphYLab[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *graphXLab[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    static int graphNy = 0;
+    static int graphNx = 0;
+    static lv_obj_t *graphTabs[3] = {nullptr, nullptr, nullptr};
     static lv_obj_t *alarmBody = nullptr;
     static lv_obj_t *settingsBody = nullptr;
     static lv_obj_t *navButtons[NAV_ITEMS] = {
@@ -377,6 +403,25 @@ namespace svmale
         reset_tank(waterTank);
         reset_tank(tanksDiesel);
         graphBody = nullptr;
+        graphChart = nullptr;
+        graphSeries = nullptr;
+        graphNameL = nullptr;
+        graphValueL = nullptr;
+        graphSpanL = nullptr;
+        graphYTitleL = nullptr;
+        graphXTitleL = nullptr;
+        graphXBtn = nullptr;
+        graphRangePopup = nullptr;
+        for (int i = 0; i < 4; ++i)
+            graphRangeBtns[i] = nullptr;
+        for (int i = 0; i < 8; ++i)
+            graphYLab[i] = nullptr;
+        for (int i = 0; i < 5; ++i)
+            graphXLab[i] = nullptr;
+        graphNy = 0;
+        graphNx = 0;
+        for (int i = 0; i < 3; ++i)
+            graphTabs[i] = nullptr;
         alarmBody = nullptr;
         settingsBody = nullptr;
         lv_obj_clean(mainc);
@@ -772,28 +817,295 @@ namespace svmale
         info_panel(24, 70, 832, 170, "WETTERDATEN", "NICHT VERFÜGBAR");
     }
 
+    static float graph_value(int series)
+    {
+        if (series == 0)
+            return m.pressure;
+        if (series == 1)
+            return m.tws_validity == ValueValidity::Valid ? m.tws : NAN;
+        return m.twa;
+    }
+
+    // One sample per 5 s, independent of the visible page.
+    static void graph_sample()
+    {
+        static uint32_t last_ms = 0;
+        static bool first = true;
+        const uint32_t now = millis();
+        if (!first && now - last_ms < GRAPH_SAMPLE_MS)
+            return;
+        first = false;
+        last_ms = now;
+        for (int s = 0; s < 3; ++s)
+            graphHist[s][graphHead] = graph_value(s);
+        graphHead = (graphHead + 1) % GRAPH_POINTS;
+        if (graphCount < GRAPH_POINTS)
+            ++graphCount;
+    }
+
+    static void update_graph_tab_selection()
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            if (graphTabs[i] != nullptr)
+                lv_obj_set_style_bg_color(graphTabs[i], themed(i == graphSel ? COLOR_ACTIVE : COLOR_PANEL),
+                                          LV_PART_MAIN);
+        }
+    }
+
+    // Labels sit exactly on the chart's div lines: y = top + h*i/(n-1), x = left + w*i/(n-1).
+    static void graph_place_labels()
+    {
+        if (graphChart == nullptr)
+            return;
+        const int cw = lv_obj_get_width(graphChart) - 2;
+        const int ch = GRAPH_CHART_H - 2;
+        for (int i = 0; i < 8; ++i)
+        {
+            if (i >= graphNy)
+            {
+                lv_obj_add_flag(graphYLab[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            lv_obj_clear_flag(graphYLab[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(graphYLab[i], 8, GRAPH_CHART_Y + 1 + ch * (graphNy - 1 - i) / (graphNy - 1) - 10);
+        }
+        for (int i = 0; i < 5; ++i)
+        {
+            if (i >= graphNx)
+            {
+                lv_obj_add_flag(graphXLab[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            lv_obj_clear_flag(graphXLab[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(graphXLab[i], 70 + 1 + cw * i / (graphNx - 1) - 40, GRAPH_CHART_Y + GRAPH_CHART_H + 4);
+        }
+    }
+
+    static void graph_refresh()
+    {
+        if (graphChart == nullptr || graphSeries == nullptr)
+            return;
+        static const char *names[3] = {"BAROMETER", "TWS", "TWA"};
+        static const char *units[3] = {"hPa", "kn", "\xC2\xB0"};
+        const int s = graphSel;
+        const lv_color_t value_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+
+        lv_obj_set_style_bg_color(graphChart, themed(COLOR_BG), LV_PART_MAIN);
+        lv_obj_set_style_border_color(graphChart, themed(COLOR_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_line_color(graphChart, themed(COLOR_BORDER), LV_PART_MAIN);
+        lv_chart_set_series_color(graphChart, graphSeries, value_color);
+
+        // Display points are oldest -> newest, right-aligned; x10 fixed-point.
+        float lo = 0.0f, hi = 0.0f;
+        bool have = false;
+        float prev = NAN;
+        // The selected period is the X scale; the 10-min preview data fills only its right-hand part.
+        static const int period_s[4] = {3600, 10800, 43200, 86400};
+        for (int i = 0; i < GRAPH_POINTS; ++i)
+            lv_chart_set_value_by_id(graphChart, graphSeries, i, LV_CHART_POINT_NONE);
+        for (int k = 0; k < graphCount; ++k)
+        {
+            const int slot = GRAPH_POINTS - 1 -
+                             static_cast<int>(static_cast<int64_t>(graphCount - 1 - k) *
+                                              (GRAPH_SAMPLE_MS / 1000) * (GRAPH_POINTS - 1) / period_s[graphRangeSel]);
+            int32_t out = LV_CHART_POINT_NONE;
+            {
+                const float v = graphHist[s][(graphHead - graphCount + k + GRAPH_POINTS) % GRAPH_POINTS];
+                if (!isnan(v))
+                {
+                    if (!have || v < lo)
+                        lo = v;
+                    if (!have || v > hi)
+                        hi = v;
+                    have = true;
+                    // Break the line at the 0/360 wrap instead of drawing a full-scale jump.
+                    if (!(s == 2 && !isnan(prev) && fabsf(v - prev) > 180.0f))
+                        out = static_cast<int32_t>(lroundf(v * 10.0f));
+                }
+                prev = v;
+            }
+            lv_chart_set_value_by_id(graphChart, graphSeries, slot, out);
+        }
+
+        static const char *xlabels[4][5] = {{"-60 min", "-45 min", "-30 min", "-15 min", "JETZT"},
+                                            {"-3 h", "-2 h", "-1 h", "JETZT", ""},
+                                            {"-12 h", "-8 h", "-4 h", "JETZT", ""},
+                                            {"-24 h", "-16 h", "-8 h", "JETZT", ""}};
+        graphNx = graphRangeSel == 0 ? 5 : 4;
+        for (int i = 0; i < graphNx; ++i)
+            lv_label_set_text(graphXLab[i], xlabels[graphRangeSel][i]);
+        // Rounded axis bounds on clean steps; integer labels only.
+        int ymin, ymax, step, grid;
+        if (s == 2)
+        {
+            ymin = 0;
+            ymax = 360;
+            step = 90;
+            grid = 90;
+        }
+        else
+        {
+            // BAROMETER: both ends rounded to 5, 10 ... hPa. TWS: lower bound fixed at 0, upper rounded up to 5, 10, 20, 50 kn.
+            const float l = have ? lo : (s == 0 ? 1010.0f : 0.0f);
+            const float h = have ? hi : (s == 0 ? 1015.0f : 5.0f);
+            static const int tws_steps[4] = {5, 10, 20, 50};
+            for (int i = 0;; ++i)
+            {
+                step = s == 0 ? 5 * (i + 1) : tws_steps[i < 3 ? i : 3];
+                ymin = s == 1 ? 0 : static_cast<int>(floorf(l / step)) * step;
+                ymax = static_cast<int>(ceilf(h / step)) * step;
+                if (ymax == ymin)
+                    ymax = ymin + step;
+                const int n = (ymax - ymin) / step;
+                if (n <= 5 || (s == 1 && n <= 6) || (step >= 10 && n <= 7))
+                    break;
+            }
+            // A single interval would leave only top and bottom lines: add labelled intermediate lines.
+            grid = (ymax - ymin) == step ? step / 5 : step;
+        }
+        graphNy = (ymax - ymin) / grid + 1;
+        lv_chart_set_div_line_count(graphChart, graphNy, graphNx);
+        for (int i = 0; i < graphNy; ++i)
+        {
+            char yt[12];
+            snprintf(yt, sizeof(yt), "%d", ymin + i * grid);
+            lv_label_set_text(graphYLab[i], yt);
+        }        lv_chart_set_range(graphChart, LV_CHART_AXIS_PRIMARY_Y, ymin * 10, ymax * 10);
+        lv_chart_refresh(graphChart);
+
+        char text[48];
+        lv_label_set_text(graphNameL, names[s]);
+        const float cur = graph_value(s);
+        if (isnan(cur))
+            snprintf(text, sizeof(text), "-- %s", units[s]);
+        else
+            snprintf(text, sizeof(text), s == 2 ? "%.0f %s" : "%.1f %s", cur, units[s]);
+        lv_label_set_text(graphValueL, text);
+        lv_obj_set_style_text_color(graphValueL, value_color, LV_PART_MAIN);
+        lv_obj_align(graphValueL, LV_ALIGN_TOP_RIGHT, -16, 6);
+
+        static const char *ytitles[3] = {"DRUCK [hPa]", "TWS [kn]", "TWA [\xC2\xB0]"};
+        lv_label_set_text(graphYTitleL, ytitles[s]);
+        graph_place_labels();
+        update_graph_tab_selection();
+    }
+
     static void graph_tab(lv_event_t *event)
     {
-        int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
-        const char *names[] = {"BAROMETER", "TWS", "TWA"};
-        lv_obj_clean(graphBody);
-        lv_obj_t *title = mklabel(graphBody, names[selected], &lv_font_montserrat_24);
-        lv_obj_center(title);
+        graphSel = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        graph_refresh();
+    }
+
+    static void graph_range_update()
+    {
+        static const char *range_names[4] = {"1 h", "3 h", "12 h", "24 h"};
+        char text[24];
+        snprintf(text, sizeof(text), "ZEIT: %s", range_names[graphRangeSel]);
+        lv_label_set_text(graphXTitleL, text);
+        for (int i = 0; i < 4; ++i)
+            lv_obj_set_style_bg_color(graphRangeBtns[i],
+                                      themed(i == graphRangeSel ? COLOR_ACTIVE : COLOR_PANEL), LV_PART_MAIN);
+    }
+
+    static void graph_range_toggle_cb(lv_event_t *)
+    {
+        if (lv_obj_has_flag(graphRangePopup, LV_OBJ_FLAG_HIDDEN))
+            lv_obj_clear_flag(graphRangePopup, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(graphRangePopup, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    static void graph_range_select_cb(lv_event_t *event)
+    {
+        graphRangeSel = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        graph_range_update();
+        lv_obj_add_flag(graphRangePopup, LV_OBJ_FLAG_HIDDEN);
+        graph_refresh();
+    }
+
+    // Sized from the current Hauptbildschirm width; called on every mainc resize.
+    static void graph_layout()
+    {
+        if (graphBody == nullptr || graphChart == nullptr)
+            return;
+        const int pw = lv_obj_get_width(mainc) - 48;
+        const int chart_w = pw - 70 - 36;
+        lv_obj_set_size(graphBody, pw, 432);
+        lv_obj_set_size(graphChart, chart_w, GRAPH_CHART_H);
+        lv_obj_align(graphValueL, LV_ALIGN_TOP_RIGHT, -16, 6);
+        lv_obj_align(graphSpanL, LV_ALIGN_TOP_RIGHT, -16, 50);
+        lv_obj_set_pos(graphXBtn, 70 + (chart_w - 170) / 2, 392);
+        lv_obj_set_pos(graphRangePopup, 70 + (chart_w - 360) / 2, 332);
+        graph_place_labels();
+        lv_chart_refresh(graphChart);
+    }
+
+    static void mainc_size_cb(lv_event_t *)
+    {
+        graph_layout();
     }
 
     static void show_graphs()
     {
         clear_page(false);
-        page_title("GRAPHEN");
-        mkbutton(mainc, "BAROMETER", 24, 64, 190, 54, graph_tab, 0);
-        mkbutton(mainc, "TWS", 226, 64, 190, 54, graph_tab, 1);
-        mkbutton(mainc, "TWA", 428, 64, 190, 54, graph_tab, 2);
+        graphTabs[0] = mkbutton(mainc, "BAROMETER", 24, 12, 190, 54, graph_tab, 0);
+        graphTabs[1] = mkbutton(mainc, "TWS", 226, 12, 190, 54, graph_tab, 1);
+        graphTabs[2] = mkbutton(mainc, "TWA", 428, 12, 190, 54, graph_tab, 2);
         graphBody = lv_obj_create(mainc);
-        lv_obj_set_pos(graphBody, 24, 138);
-        lv_obj_set_size(graphBody, 832, 380);
+        lv_obj_set_pos(graphBody, 24, 86);
         style_panel(graphBody);
-        lv_obj_t *txt = mklabel(graphBody, "BAROMETER", &lv_font_montserrat_24);
-        lv_obj_center(txt);
+
+        graphNameL = mklabel(graphBody, "", &lv_font_montserrat_24);
+        lv_obj_set_pos(graphNameL, 16, 12);
+        graphValueL = mklabel(graphBody, "", &lv_font_montserrat_32);
+        graphSpanL = mklabel(graphBody, "LETZTE 10 MIN", &lv_font_montserrat_18, COLOR_MUTED);
+        graphYTitleL = mklabel(graphBody, "", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(graphYTitleL, 16, 50);
+
+
+        for (int i = 0; i < 8; ++i)
+        {
+            graphYLab[i] = mklabel(graphBody, "", &lv_font_montserrat_18, COLOR_MUTED);
+            lv_obj_set_width(graphYLab[i], 56);
+            lv_obj_set_style_text_align(graphYLab[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+            lv_obj_add_flag(graphYLab[i], LV_OBJ_FLAG_HIDDEN);
+        }
+        for (int i = 0; i < 5; ++i)
+        {
+            graphXLab[i] = mklabel(graphBody, "", &lv_font_montserrat_18, COLOR_MUTED);
+            lv_obj_set_width(graphXLab[i], 80);
+            lv_obj_set_style_text_align(graphXLab[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+            lv_obj_add_flag(graphXLab[i], LV_OBJ_FLAG_HIDDEN);
+        }
+
+        graphChart = lv_chart_create(graphBody);
+        lv_obj_set_pos(graphChart, 70, GRAPH_CHART_Y);
+        square(graphChart);
+        lv_obj_set_style_bg_opa(graphChart, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(graphChart, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(graphChart, 0, LV_PART_MAIN);
+        lv_obj_set_style_line_width(graphChart, 1, LV_PART_MAIN);
+        lv_obj_set_style_line_width(graphChart, 3, LV_PART_ITEMS);
+        lv_obj_set_style_width(graphChart, 0, LV_PART_INDICATOR);
+        lv_obj_set_style_height(graphChart, 0, LV_PART_INDICATOR);
+        lv_chart_set_type(graphChart, LV_CHART_TYPE_LINE);
+        lv_chart_set_point_count(graphChart, GRAPH_POINTS);
+        graphSeries = lv_chart_add_series(graphChart, themed(COLOR_TEXT), LV_CHART_AXIS_PRIMARY_Y);
+        graphXBtn = mkbutton(graphBody, "", 0, 0, 170, 32, graph_range_toggle_cb);
+        graphXTitleL = lv_obj_get_child(graphXBtn, 0);
+        lv_obj_set_style_text_color(graphXTitleL, themed(COLOR_MUTED), LV_PART_MAIN);
+        graphRangePopup = lv_obj_create(graphBody);
+        lv_obj_set_size(graphRangePopup, 360, 56);
+        style_panel(graphRangePopup);
+        lv_obj_add_flag(graphRangePopup, LV_OBJ_FLAG_HIDDEN);
+        static const char *range_names[4] = {"1 h", "3 h", "12 h", "24 h"};
+        for (int i = 0; i < 4; ++i)
+            graphRangeBtns[i] = mkbutton(graphRangePopup, range_names[i], 8 + i * 88, 6, 80, 42,
+                                         graph_range_select_cb, i);
+        graph_range_update();
+        graph_layout();
+        graph_refresh();
     }
 
     static void alarm_tab(lv_event_t *event)
@@ -912,6 +1224,7 @@ namespace svmale
         update_status_indicators();
         update_time_display();
         update_page_values();
+        graph_refresh();
         update_theme_selection();
     }
 
@@ -1158,6 +1471,7 @@ namespace svmale
         lv_obj_set_pos(mainc, CONTENT_X, CONTENT_Y);
         lv_obj_set_size(mainc, CONTENT_W, CONTENT_H);
         style_panel(mainc, COLOR_BG);
+        lv_obj_add_event_cb(mainc, mainc_size_cb, LV_EVENT_SIZE_CHANGED, nullptr);
 
         rightc = lv_obj_create(screen);
         lv_obj_set_pos(rightc, RIGHT_X, CONTENT_Y);
@@ -1284,7 +1598,9 @@ namespace svmale
         m = value;
         update_status_indicators();
         update_time_display();
+        graph_sample();
         update_page_values();
+        graph_refresh();
 
         alarm_refresh();
     }

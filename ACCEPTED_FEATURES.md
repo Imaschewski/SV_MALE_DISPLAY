@@ -38,3 +38,17 @@ Details: siehe AI_WORKING_STATE.md.
 - finales Simulationsverhalten
 
 Künftige Arbeiten in diesen Bereichen müssen die akzeptierte UI erhalten, sofern nicht ausdrücklich freigegeben.
+
+## GRAPHEN
+
+- Tabs BAROMETER, TWS, TWA akzeptiert.
+- Responsive Breite akzeptiert (breiter bei eingeklapptem Burger-Menü, gleicher Zeitraum, keine zusätzliche Historie).
+- Seitentitel entfernt, Diagramm nutzt die Höhe; Achsenbeschriftungen akzeptiert; MIN/MAX-Zeile entfernt; aktueller Wert bleibt.
+- ZEIT als Zeitraumsteuerung (1 h, 3 h, 12 h, 24 h): UI-Konzept akzeptiert, Speicherung noch nicht.
+- BAROMETER: dynamische Y-Achse, 5-hPa-Raster, jede Gitterlinie beschriftet.
+- TWS: Untergrenze fest 0 kn, dynamische Obergrenze, 5-/10-kn-Raster, jede Gitterlinie beschriftet.
+- TWA: fest 0–360°, Wrap-Behandlung ohne falsche Linie.
+- Synthetische Graphdaten nur für die UI-Bewertung, nicht final.
+- Nicht akzeptiert: lokale History-Speicherung, 36-h-Ringpuffer, Retention, Sampling-Architektur, HALMET-History, RequestHistory, Flash-/NVS-Persistenz, finale NMEA-2000-Integration, finales Datenmodell.
+
+Künftige History-Speicherung muss die akzeptierte GRAPHEN-UI erhalten, sofern nicht ausdrücklich freigegeben.

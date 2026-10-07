@@ -41,6 +41,10 @@ namespace svmale
         model.true_wind_angle_degrees = sample(38.0f + (seconds % 15) * 3.0f, ValueUnit::Degrees, sample_time);
         model.true_wind_direction_degrees = sample(218.0f + (seconds % 18) * 2.0f, ValueUnit::Degrees, sample_time);
 
+        const uint32_t pressure_phase = static_cast<uint32_t>(seconds % 600);
+        const float pressure_tri = (pressure_phase <= 300 ? pressure_phase : 600 - pressure_phase) / 300.0f;
+        model.pressure_hectopascals = sample(1010.0f + 4.0f * pressure_tri, ValueUnit::Hectopascals, sample_time);
+
         model.engine_rpm = sample(1450.0f + (seconds % 7) * 50.0f, ValueUnit::Rpm, sample_time);
         model.engine_hours = sample(1234.5f + seconds / 3600.0f, ValueUnit::Hours, sample_time);
         model.engine_exhaust_temperature_celsius = sample(345.0f + (seconds % 10) * 0.5f,
