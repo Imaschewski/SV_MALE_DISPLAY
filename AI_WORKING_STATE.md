@@ -339,3 +339,59 @@ Ersetzt die frühere Beschreibung der drei Tabs; die Kurzzeit-Wetterhistorie (RA
 ### Weiterhin NICHT implementiert / NICHT akzeptiert
 - Echte BÖE: Upstream-Berechnung (HALMET: 3-s-Mittel aus wahrem Wind, ggf. DWD-Qualifikation mit 10-min-Mittel) und Protokollfelder für Böenwert/Validität
 - Persistenz über Reset, Flash/NVS-Historie, HALMET-Historienübertragung, RequestHistory, finale NMEA-2000-Integration, finale meteorologische Auswertung
+
+## Hardware-akzeptierte WETTER-Baseline (lokale Mustererkennung, Checkpoint 2026-10-07)
+
+Status: auf Hardware akzeptiert. Geschuetzte Baseline. Aenderungen nur nach ausdruecklicher Freigabe.
+
+### Layout (src/ui.cpp, show_weather / weather_refresh)
+
+- Oberer Informationsbereich: Luftdruck (gross), Druckaenderung ueber 3 h, Aussentemperatur, Luftfeuchtigkeit; Platz fuer weitere Felder reserviert.
+- Hauptpanel: eine grosse Hauptmeldung und bis zu drei numerische Belegzeilen.
+- Fussbereich (zwei Zeilen, gedaempft): LOKALE MUSTERERKENNUNG / KEINE AMTLICHE WARNUNG ODER VORHERSAGE.
+- DAY- und NIGHT-Darstellung akzeptiert (Farben ueber THEME_MAP, keine Helligkeitsaenderung).
+
+### Regelwerk (geordnet, die erste passende Regel gewinnt)
+
+Alle Auswertungen nutzen die vorhandene 36-h-RAM-Wetterhistorie (meteo_history_at / snapshot). Fehlende Eingaben ueberspringen die abhaengigen Regeln; es werden keine Werte erfunden.
+
+0. NOCH NICHT GENUEGEND DATEN: kein 3-h-Druckwert (Beleg: Druckhistorie fuer 3 h noch nicht vollstaendig)
+1. LOKALE STURMSIGNALE ERKENNBAR: dP3 <= -4,0 hPa und dTWS1h >= +5 kn und (dBOE1h >= +7 kn oder TWS >= 34 kn oder BOE >= 41 kn)
+2. WINDFELD VERSTAERKT SICH: dTWS1h >= +4 kn und (TWS >= 22 kn oder BOE >= 28 kn oder dP3 <= -2,0 hPa)
+3. UNRUHIGE LOKALE ENTWICKLUNG: mindestens 3 von 5 Signalen: dP3 <= -2,0 hPa; dFeuchte3h >= +10 %; (BOE - TWS) >= 8 kn; |Winddrehung 1 h| >= 25 Grad; dTWS1h >= +4 kn
+4. LOKALES MUSTER PASSEND ZU EINER KALTFRONT: dP3 <= -2,0 hPa und (dTWS1h >= +3 kn oder Linksdrehung >= 20 Grad / 1 h) und dT3h >= -0,5 Grad C
+5. LOKALES MUSTER PASSEND ZU EINEM FRONTDURCHGANG: 6-h-Druckminimum >= 2,0 hPa unter dem Druck von vor 6 h, Minimum mindestens 30 min alt, aktueller Druck >= 1,5 hPa ueber dem Minimum, und (dT3h <= -1,5 Grad C oder Rechtsdrehung >= 30 Grad / 3 h)
+6. WARME UND FEUCHTERE LUFT ERKENNBAR: dFeuchte3h >= +10 %, dT3h >= +1,0 Grad C, dP3 < 0
+7. STARKER DRUCKFALL: dP3 <= -4,0 hPa oder dP12 <= -8,0 hPa
+8. DRUCKFALL ERKENNBAR: dP3 <= -1,0 hPa
+9. STARKER DRUCKANSTIEG: dP3 >= +4,0 hPa
+10. DRUCKANSTIEG UND RUHIGERE ENTWICKLUNG: dP3 >= +2,0 hPa, dTWS1h <= +2 kn, dFeuchte3h < +10 %
+11. WINDSITUATION ENTSPANNT SICH: dTWS1h <= -4 kn und dBOE1h <= -5 kn
+12. KEIN MARKANTES LOKALES WETTERSIGNAL: |dP3| < 1,0 hPa, |dTWS1h| < 4 kn, |dFeuchte3h| < 10 % (TWS- und Feuchtehistorie vorhanden)
+13. LOKALE ENTWICKLUNG NICHT EINDEUTIG: Rueckfall, wenn keine Regel passt
+
+- BOE bedeutet hier die kontinuierliche Boengeschwindigkeit aus der vorhandenen Historie (kein DWD-qualifiziertes Ereignis). Simulierte BOE bleibt TESTDATEN.
+- Belegzeilen zeigen die tatsaechlich zutreffenden Aenderungen mit Wert und Zeitraum (z. B. Druck -4.3 hPa / 3 h, Wind +6.0 kn / 1 h, Boe +8.4 kn / 1 h, Feuchte +13 % / 3 h, Temperatur -2.0 C / 3 h, Winddrehung 34 Grad / 1 h). Die Zahlen sind aussagekraeftiger als die Ueberschrift.
+- Farben: Sturmsignale/Warnmeldungen im Warnrot (themed COLOR_GUST), verbessernde Lagen gruen, neutral normal, keine Daten gedaempft.
+- Temporaerer Demo-Modus (nur bei synthetic_data): zyklische Anzeige aller 14 Meldungen alle 20 s; beruehrt weder Ringpuffer noch Regelwerk. Reines UI-Testverhalten.
+
+### Regionaler Geltungsbereich und Grenzen
+
+- Bevorzugtes Einsatzgebiet: Nordsee und Ostsee.
+- Die Schwellwerte sind vorlaeufige Bordheuristiken und nicht wissenschaftlich fuer Nord- oder Ostsee validiert.
+- Erkannt werden nur lokale Messmuster. Lage von Fronten, Stuermen oder Drucksystemen wird nicht bestimmt.
+- Keine amtliche Warnung und keine Vorhersage. Amtliche Seewetterberichte und Warnungen bleiben massgeblich.
+
+### Weiterhin offen
+
+- Auswertung gegen reale Nord- und Ostsee-Messungen
+- Vergleich mit amtlichen DWD-Seewetterberichten und -Warnungen
+- Schwellwert-Tuning anhand aufgezeichneter Toerns
+- finale NMEA-2000-Datenquellen und HALMET-Integration
+- persistente Historie ueber Reset/Spannungsverlust
+- raeumliche Wetterdaten; Niederschlag, Bewoelkung, Sicht, Radar, Blitzdaten
+- Integration amtlicher Warnungen
+
+### Schutzregel
+
+Zukuenftige Wetterarbeit muss Seitenlayout, Informationshierarchie, vorsichtige lokale Musterwortwahl, numerische Belegzeilen und DAY/NIGHT-Verhalten erhalten, sofern nicht ausdruecklich anders freigegeben.

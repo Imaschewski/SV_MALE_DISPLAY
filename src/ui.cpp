@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -162,6 +163,11 @@ namespace svmale
     static int16_t graphSnap2[METEO_PERIOD_MAX_MIN]; // BOE series of the TWS tab
     static lv_chart_series_t *graphSeries2 = nullptr;
     static lv_obj_t *graphGustL = nullptr;
+    struct WxView
+    {
+        lv_obj_t *main, *pL, *dL, *tL, *hL, *primL, *obsL[3], *footL;
+    };
+    static WxView wxv = {};
     static int graphSel = 0;
     static lv_obj_t *graphChart = nullptr;
     static lv_chart_series_t *graphSeries = nullptr;
@@ -407,6 +413,7 @@ namespace svmale
         reset_tank(motorTank);
         reset_tank(waterTank);
         reset_tank(tanksDiesel);
+        wxv = WxView{};
         graphBody = nullptr;
         graphChart = nullptr;
         graphSeries = nullptr;
@@ -816,11 +823,381 @@ namespace svmale
         update_page_values();
     }
 
+    static bool wx_at(MeteoField field, uint16_t minutes_ago, float scale, float &out)
+    {
+        int16_t v;
+        if (!meteo_history_at(field, minutes_ago, minutes_ago >= 720 ? 10 : 3, v))
+            return false;
+        out = v * scale;
+        return true;
+    }
+
+    // Net direction change over the window from shortest-path steps (unwrapped), no filtering.
+    static bool wx_dir_delta(uint16_t window, int &delta)
+    {
+        static int16_t buf[180];
+        if (window > 180 || !meteo_history_snapshot(MeteoField::Twd, window, buf))
+            return false;
+        int first = -1, last = -1, prev = 0, acc = 0;
+        for (int i = 0; i < window; ++i)
+        {
+            if (buf[i] == METEO_SNAPSHOT_INVALID)
+                continue;
+            if (first < 0)
+                first = i;
+            else
+            {
+                int d = buf[i] - prev;
+                while (d > 180)
+                    d -= 360;
+                while (d < -180)
+                    d += 360;
+                acc += d;
+            }
+            prev = buf[i];
+            last = i;
+        }
+        if (first < 0 || first > window / 6 || last < window - 3)
+            return false;
+        delta = acc;
+        return true;
+    }
+
+    static void wx_add(char (*s)[48], int &n, const char *fmt, ...)
+    {
+        if (n >= 3)
+            return;
+        va_list a;
+        va_start(a, fmt);
+        vsnprintf(s[n], 48, fmt, a);
+        va_end(a);
+        ++n;
+    }
+
+    static void weather_layout()
+    {
+        if (wxv.main == nullptr)
+            return;
+        const int pw = lv_obj_get_width(mainc) - 48;
+        lv_obj_set_width(wxv.main, pw);
+        lv_obj_set_width(wxv.primL, pw - 40);
+        for (int i = 0; i < 3; ++i)
+            lv_obj_set_width(wxv.obsL[i], pw - 40);
+    }
+
+    static void weather_refresh()
+    {
+        if (wxv.main == nullptr)
+            return;
+        const lv_color_t val_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        char t[64];
+
+        float p6 = 0, dP3 = 0, dP12 = 0, dT3 = 0, dH3 = 0, dW1 = 0, dG1 = 0, x = 0;
+        int dDir1 = 0, dDir3 = 0;
+        const bool okP = m.meteo_valid & METEO_VALID_PRESSURE;
+        const bool hasP3 = okP && wx_at(MeteoField::Pressure, 180, 0.1f, x) && ((dP3 = m.pressure - x), true);
+        const bool hasP12 = okP && wx_at(MeteoField::Pressure, 720, 0.1f, x) && ((dP12 = m.pressure - x), true);
+        const bool hasP6 = okP && wx_at(MeteoField::Pressure, 360, 0.1f, p6);
+        const bool hasT3 = (m.meteo_valid & METEO_VALID_TEMPERATURE) && wx_at(MeteoField::Temperature, 180, 0.1f, x) &&
+                           ((dT3 = m.outside - x), true);
+        const bool hasH3 = (m.meteo_valid & METEO_VALID_HUMIDITY) && wx_at(MeteoField::Humidity, 180, 1.0f, x) &&
+                           ((dH3 = m.humidity - x), true);
+        const bool hasW1 = (m.meteo_valid & METEO_VALID_TWS) && wx_at(MeteoField::Tws, 60, 0.1f, x) &&
+                           ((dW1 = m.tws - x), true);
+        const bool okG = m.meteo_valid & METEO_VALID_GUST;
+        const bool hasG1 = okG && wx_at(MeteoField::Gust, 60, 0.1f, x) && ((dG1 = m.gust - x), true);
+        const bool hasD1 = (m.meteo_valid & METEO_VALID_TWD) && wx_dir_delta(60, dDir1);
+        const bool hasD3 = (m.meteo_valid & METEO_VALID_TWD) && wx_dir_delta(180, dDir3);
+
+        // Lowest pressure of the last 6 h and its age (rule: frontal passage).
+        float pmin = 0;
+        int pminAge = 0;
+        bool hasMin = false;
+        if (hasP6)
+        {
+            static int16_t pb[360];
+            if (meteo_history_snapshot(MeteoField::Pressure, 360, pb))
+            {
+                for (int i = 0; i < 360; ++i)
+                {
+                    if (pb[i] == METEO_SNAPSHOT_INVALID)
+                        continue;
+                    if (!hasMin || pb[i] * 0.1f < pmin)
+                    {
+                        pmin = pb[i] * 0.1f;
+                        pminAge = 359 - i;
+                        hasMin = true;
+                    }
+                }
+            }
+        }
+
+        // Header values
+        if (okP)
+            snprintf(t, sizeof(t), "%.1f hPa", m.pressure);
+        else
+            snprintf(t, sizeof(t), "--- hPa");
+        lv_label_set_text(wxv.pL, t);
+        if (hasP3)
+            snprintf(t, sizeof(t), "%+.1f hPa / 3 h", dP3);
+        else
+            snprintf(t, sizeof(t), "--- hPa / 3 h");
+        lv_label_set_text(wxv.dL, t);
+        snprintf(t, sizeof(t), (m.meteo_valid & METEO_VALID_TEMPERATURE) ? "%.1f °C" : "--- °C", m.outside);
+        lv_label_set_text(wxv.tL, t);
+        snprintf(t, sizeof(t), (m.meteo_valid & METEO_VALID_HUMIDITY) ? "%.0f %%" : "--- %%", m.humidity);
+        lv_label_set_text(wxv.hL, t);
+        lv_obj_set_style_text_color(wxv.pL, val_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(wxv.tL, val_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(wxv.hL, val_color, LV_PART_MAIN);
+        lv_obj_set_style_text_color(wxv.dL, hasP3 ? (dP3 <= -1.0f ? themed(COLOR_GUST) : (dP3 >= 1.0f ? themed(COLOR_ONLINE) : val_color))
+                                                  : themed(COLOR_MUTED),
+                                    LV_PART_MAIN);
+
+        // Pattern rules: first match wins. Supporting lines are built only from matched conditions.
+        const bool okW = m.meteo_valid & METEO_VALID_TWS;
+        const float tws = m.tws, gust = m.gust;
+        char sup[3][48];
+        int ns = 0;
+        const char *prim;
+        int sign = 0; // 3 storm red, -1 warning, 1 green, 0 neutral, 2 muted
+        const int aDir1 = dDir1 < 0 ? -dDir1 : dDir1;
+        const bool s1 = hasP3 && dP3 <= -2.0f;
+        const bool s2 = hasH3 && dH3 >= 10.0f;
+        const bool s3 = okG && okW && (gust - tws) >= 8.0f;
+        const bool s4 = hasD1 && aDir1 >= 25;
+        const bool s5 = hasW1 && dW1 >= 4.0f;
+        // TEMPORARY UI TEST BEHAVIOR: with synthetic data the assessments are cycled every 20 s.
+        // Display only; the history ring buffer and the real rule engine below are not involved.
+        struct WxDemo
+        {
+            const char *head;
+            int sign;
+            const char *l[3];
+        };
+        static const WxDemo DEMO[14] = {
+            {"NOCH NICHT GENÜGEND DATEN", 2, {"Druckhistorie für 3 h noch nicht vollständig", "", ""}},
+            {"KEIN MARKANTES LOKALES WETTERSIGNAL", 0, {"Druck +0.3 hPa / 3 h", "Wind +1.0 kn / 1 h", "Feuchte +2 % / 3 h"}},
+            {"DRUCKFALL ERKENNBAR", -1, {"Druck -1.8 hPa / 3 h", "Wind +1.5 kn / 1 h", "Temperatur -0.4 °C / 3 h"}},
+            {"STARKER DRUCKFALL", -1, {"Druck -4.6 hPa / 3 h", "Druck -8.9 hPa / 12 h", "Wind +3.2 kn / 1 h"}},
+            {"WINDFELD VERSTÄRKT SICH", -1, {"Wind +6.2 kn / 1 h", "Druck -2.1 hPa / 3 h", "BÖE 29.4 kn"}},
+            {"LOKALE STURMSIGNALE ERKENNBAR", 3, {"Druck -4.3 hPa / 3 h", "Wind +6.0 kn / 1 h", "Böe +9.4 kn / 1 h"}},
+            {"UNRUHIGE LOKALE ENTWICKLUNG", -1, {"Druck -2.4 hPa / 3 h", "Feuchte +13 % / 3 h", "Winddrehung 34° / 1 h"}},
+            {"LOKALES MUSTER PASSEND ZU EINER KALTFRONT", -1, {"Druck -2.6 hPa / 3 h", "Wind +4.1 kn / 1 h", "Temperatur -0.2 °C / 3 h"}},
+            {"LOKALES MUSTER PASSEND ZU EINEM FRONTDURCHGANG", 0, {"Druck +2.8 hPa seit Minimum", "Temperatur -2.0 °C / 3 h", "Winddrehung 41° / 3 h"}},
+            {"WARME UND FEUCHTERE LUFT ERKENNBAR", 0, {"Feuchte +14 % / 3 h", "Temperatur +1.6 °C / 3 h", "Druck -0.8 hPa / 3 h"}},
+            {"STARKER DRUCKANSTIEG", 1, {"Druck +4.4 hPa / 3 h", "Wind -1.2 kn / 1 h", "Feuchte -6 % / 3 h"}},
+            {"DRUCKANSTIEG UND RUHIGERE ENTWICKLUNG", 1, {"Druck +2.3 hPa / 3 h", "Wind +0.8 kn / 1 h", "Feuchte -4 % / 3 h"}},
+            {"WINDSITUATION ENTSPANNT SICH", 1, {"Wind -5.1 kn / 1 h", "Böe -6.3 kn / 1 h", "Druck +0.9 hPa / 3 h"}},
+            {"LOKALE ENTWICKLUNG NICHT EINDEUTIG", 0, {"Druck -0.6 hPa / 3 h", "Wind +3.0 kn / 1 h", "Feuchte +8 % / 3 h"}},
+        };
+        if (m.synthetic_data)
+        {
+            const WxDemo &d = DEMO[(millis() / 20000UL) % 14];
+            prim = d.head;
+            sign = d.sign;
+            for (int i = 0; i < 3 && d.l[i][0] != 0; ++i)
+                wx_add(sup, ns, "%s", d.l[i]);
+        }
+        else        if (!hasP3)
+        {
+            prim = "NOCH NICHT GENÜGEND DATEN";
+            sign = 2;
+            wx_add(sup, ns, okP ? "Druckhistorie für 3 h noch nicht vollständig" : "Kein gültiger Luftdruck");
+        }
+        else if (hasW1 && dP3 <= -4.0f && dW1 >= 5.0f && ((hasG1 && dG1 >= 7.0f) || tws >= 34.0f || (okG && gust >= 41.0f)))
+        {
+            prim = "LOKALE STURMSIGNALE ERKENNBAR";
+            sign = 3;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            if (hasG1 && dG1 >= 7.0f)
+                wx_add(sup, ns, "Böe %+.1f kn / 1 h", dG1);
+            else if (okG && gust >= 41.0f)
+                wx_add(sup, ns, "BÖE %.1f kn", gust);
+            else
+                wx_add(sup, ns, "Wind %.1f kn aktuell", tws);
+        }
+        else if (hasW1 && dW1 >= 4.0f && (tws >= 22.0f || (okG && gust >= 28.0f) || dP3 <= -2.0f))
+        {
+            prim = "WINDFELD VERSTÄRKT SICH";
+            sign = -1;
+            wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            if (dP3 <= -2.0f)
+                wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (okG && gust >= 28.0f)
+                wx_add(sup, ns, "BÖE %.1f kn", gust);
+            if (tws >= 22.0f)
+                wx_add(sup, ns, "Wind %.1f kn aktuell", tws);
+        }
+        else if (static_cast<int>(s1) + s2 + s3 + s4 + s5 >= 3)
+        {
+            prim = "UNRUHIGE LOKALE ENTWICKLUNG";
+            sign = -1;
+            if (s1)
+                wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (s2)
+                wx_add(sup, ns, "Feuchte %+.0f %% / 3 h", dH3);
+            if (s3)
+                wx_add(sup, ns, "Böe %+.1f kn über Wind", gust - tws);
+            if (s4)
+                wx_add(sup, ns, "Winddrehung %d° / 1 h", aDir1);
+            if (s5)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+        }
+        else if (dP3 <= -2.0f && ((hasW1 && dW1 >= 3.0f) || (hasD1 && dDir1 <= -20)) && hasT3 && dT3 >= -0.5f)
+        {
+            prim = "LOKALES MUSTER PASSEND ZU EINER KALTFRONT";
+            sign = -1;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (hasW1 && dW1 >= 3.0f)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            wx_add(sup, ns, "Temperatur %+.1f °C / 3 h", dT3);
+            if (hasD1 && dDir1 <= -20)
+                wx_add(sup, ns, "Winddrehung %d° / 1 h", aDir1);
+        }
+        else if (hasMin && hasP6 && (p6 - pmin >= 2.0f) && (m.pressure - pmin >= 1.5f) && pminAge >= 30 &&
+                 ((hasT3 && dT3 <= -1.5f) || (hasD3 && dDir3 >= 30)))
+        {
+            prim = "LOKALES MUSTER PASSEND ZU EINEM FRONTDURCHGANG";
+            sign = 0;
+            wx_add(sup, ns, "Druck %+.1f hPa seit Minimum", m.pressure - pmin);
+            if (hasT3 && dT3 <= -1.5f)
+                wx_add(sup, ns, "Temperatur %+.1f °C / 3 h", dT3);
+            if (hasD3 && dDir3 >= 30)
+                wx_add(sup, ns, "Winddrehung %d° / 3 h", dDir3);
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+        }
+        else if (hasH3 && hasT3 && dH3 >= 10.0f && dT3 >= 1.0f && dP3 < 0.0f)
+        {
+            prim = "WARME UND FEUCHTERE LUFT ERKENNBAR";
+            sign = 0;
+            wx_add(sup, ns, "Feuchte %+.0f %% / 3 h", dH3);
+            wx_add(sup, ns, "Temperatur %+.1f °C / 3 h", dT3);
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+        }
+        else if (dP3 <= -4.0f || (hasP12 && dP12 <= -8.0f))
+        {
+            prim = "STARKER DRUCKFALL";
+            sign = -1;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (hasP12)
+                wx_add(sup, ns, "Druck %+.1f hPa / 12 h", dP12);
+            if (hasW1)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+        }
+        else if (dP3 <= -1.0f)
+        {
+            prim = "DRUCKFALL ERKENNBAR";
+            sign = -1;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (hasW1)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            if (hasT3)
+                wx_add(sup, ns, "Temperatur %+.1f °C / 3 h", dT3);
+        }
+        else if (dP3 >= 4.0f)
+        {
+            prim = "STARKER DRUCKANSTIEG";
+            sign = 1;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (hasW1)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            if (hasH3)
+                wx_add(sup, ns, "Feuchte %+.0f %% / 3 h", dH3);
+        }
+        else if (dP3 >= 2.0f && hasW1 && dW1 <= 2.0f && hasH3 && dH3 < 10.0f)
+        {
+            prim = "DRUCKANSTIEG UND RUHIGERE ENTWICKLUNG";
+            sign = 1;
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            wx_add(sup, ns, "Feuchte %+.0f %% / 3 h", dH3);
+        }
+        else if (hasW1 && hasG1 && dW1 <= -4.0f && dG1 <= -5.0f)
+        {
+            prim = "WINDSITUATION ENTSPANNT SICH";
+            sign = 1;
+            wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            wx_add(sup, ns, "Böe %+.1f kn / 1 h", dG1);
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+        }
+        else
+        {
+            const bool stable = hasW1 && hasH3 && dP3 > -1.0f && dP3 < 1.0f && dW1 > -4.0f && dW1 < 4.0f &&
+                                dH3 > -10.0f && dH3 < 10.0f;
+            prim = stable ? "KEIN MARKANTES LOKALES WETTERSIGNAL" : "LOKALE ENTWICKLUNG NICHT EINDEUTIG";
+            wx_add(sup, ns, "Druck %+.1f hPa / 3 h", dP3);
+            if (hasW1)
+                wx_add(sup, ns, "Wind %+.1f kn / 1 h", dW1);
+            if (hasH3)
+                wx_add(sup, ns, "Feuchte %+.0f %% / 3 h", dH3);
+        }
+        lv_label_set_text(wxv.primL, prim);
+        lv_obj_set_style_text_color(wxv.primL,
+                                    sign == 3    ? themed(COLOR_GUST)
+                                    : sign == 1  ? themed(COLOR_ONLINE)
+                                    : sign == -1 ? themed(COLOR_GUST)
+                                    : sign == 2  ? themed(COLOR_MUTED)
+                                                 : themed(COLOR_TEXT),
+                                    LV_PART_MAIN);
+        for (int i = 0; i < 3; ++i)
+        {
+            if (i < ns)
+            {
+                snprintf(t, sizeof(t), "- %s", sup[i]);
+                lv_label_set_text(wxv.obsL[i], t);
+            }
+            else
+                lv_label_set_text(wxv.obsL[i], "");
+        }
+    }
+
     static void show_weather()
     {
         clear_page(false);
         page_title("WETTER");
-        info_panel(24, 70, 832, 170, "WETTERDATEN", "NICHT VERFÜGBAR");
+        auto tile = [](int x, int w, int h) {
+            lv_obj_t *p = lv_obj_create(mainc);
+            lv_obj_set_pos(p, x, 70);
+            lv_obj_set_size(p, w, h);
+            style_panel(p);
+            lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+            return p;
+        };
+        lv_obj_t *p1 = tile(24, 330, 130);
+        lv_obj_set_pos(mklabel(p1, "LUFTDRUCK", &lv_font_montserrat_18, COLOR_MUTED), 14, 8);
+        wxv.pL = mklabel(p1, "---", &lv_font_montserrat_48);
+        lv_obj_set_pos(wxv.pL, 14, 32);
+        wxv.dL = mklabel(p1, "---", &lv_font_montserrat_24);
+        lv_obj_set_pos(wxv.dL, 14, 92);
+        lv_obj_t *p2 = tile(366, 200, 130);
+        lv_obj_set_pos(mklabel(p2, "AUSSENTEMP.", &lv_font_montserrat_18, COLOR_MUTED), 14, 8);
+        wxv.tL = mklabel(p2, "---", &lv_font_montserrat_32);
+        lv_obj_set_pos(wxv.tL, 14, 54);
+        lv_obj_t *p3 = tile(578, 170, 130);
+        lv_obj_set_pos(mklabel(p3, "LUFTFEUCHTE", &lv_font_montserrat_18, COLOR_MUTED), 14, 8);
+        wxv.hL = mklabel(p3, "---", &lv_font_montserrat_32);
+        lv_obj_set_pos(wxv.hL, 14, 54);
+
+        wxv.main = lv_obj_create(mainc);
+        lv_obj_set_pos(wxv.main, 24, 214);
+        lv_obj_set_size(wxv.main, 832, 310);
+        style_panel(wxv.main);
+        lv_obj_clear_flag(wxv.main, LV_OBJ_FLAG_SCROLLABLE);
+        wxv.primL = mklabel(wxv.main, "", &lv_font_montserrat_32);
+        lv_label_set_long_mode(wxv.primL, LV_LABEL_LONG_WRAP);
+        lv_obj_set_pos(wxv.primL, 20, 20);
+        for (int i = 0; i < 3; ++i)
+        {
+            wxv.obsL[i] = mklabel(wxv.main, "", &lv_font_montserrat_24);
+            lv_label_set_long_mode(wxv.obsL[i], LV_LABEL_LONG_WRAP);
+            lv_obj_set_pos(wxv.obsL[i], 20, 120 + i * 48);
+        }
+        wxv.footL = mklabel(wxv.main, "LOKALE MUSTERERKENNUNG\nKEINE AMTLICHE WARNUNG ODER VORHERSAGE", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(wxv.footL, 20, 252);
+        weather_layout();
+        weather_refresh();
     }
 
     static float graph_value(int series)
@@ -1203,6 +1580,7 @@ namespace svmale
 
     static void mainc_size_cb(lv_event_t *)
     {
+        weather_layout();
         graph_layout();
     }
 
@@ -1388,6 +1766,7 @@ namespace svmale
         update_time_display();
         update_page_values();
         graph_refresh();
+        weather_refresh();
         update_theme_selection();
     }
 
@@ -1763,6 +2142,7 @@ namespace svmale
         update_time_display();
         update_page_values();
         graph_refresh();
+        weather_refresh();
 
         alarm_refresh();
     }

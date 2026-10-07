@@ -70,3 +70,20 @@ Hardware akzeptiert: Tabs BAROMETER / TWS / TWA / AUSSENTEMP.; gemeinsame 36-h-R
 - AUSSENTEMP.: dynamische Skala (1/2/5/10 °C), negative Werte, Daten aus der bestehenden Historie.
 - Synthetische BÖE ist reine Visualisierung, keine gemessene Böe.
 Nicht akzeptiert: echte (DWD-kompatible) BÖE-Berechnung upstream, Protokollfelder, Persistenz, HALMET-Historie, finale N2K-Integration, Wetterauswertung.
+
+## WETTER-Baseline: lokale Mustererkennung (Checkpoint 2026-10-07)
+
+Auf Hardware akzeptiert (DAY und NIGHT):
+
+- Oberer Bereich: Luftdruck, Druckaenderung 3 h, Aussentemperatur, Luftfeuchtigkeit; Platz fuer weitere Felder reserviert.
+- Hauptpanel: grosse Hauptmeldung plus bis zu drei numerische Belegzeilen mit Wert und Zeitraum.
+- Fuss: LOKALE MUSTERERKENNUNG / KEINE AMTLICHE WARNUNG ODER VORHERSAGE.
+- Meldungen in fester Prioritaet, erste passende Regel gewinnt: LOKALE STURMSIGNALE ERKENNBAR, WINDFELD VERSTAERKT SICH, UNRUHIGE LOKALE ENTWICKLUNG, LOKALES MUSTER PASSEND ZU EINER KALTFRONT, LOKALES MUSTER PASSEND ZU EINEM FRONTDURCHGANG, WARME UND FEUCHTERE LUFT ERKENNBAR, STARKER DRUCKFALL, DRUCKFALL ERKENNBAR, STARKER DRUCKANSTIEG, DRUCKANSTIEG UND RUHIGERE ENTWICKLUNG, WINDSITUATION ENTSPANNT SICH, KEIN MARKANTES LOKALES WETTERSIGNAL, LOKALE ENTWICKLUNG NICHT EINDEUTIG; ohne 3-h-Druckhistorie: NOCH NICHT GENUEGEND DATEN.
+- Fehlende Eingaben ueberspringen abhaengige Regeln; keine erfundenen Werte. Auswertung ausschliesslich aus der 36-h-RAM-Historie.
+- Temporaerer Demo-Modus nur bei TESTDATEN (20-s-Zyklus ueber alle Meldungen).
+
+Grenzen: Einsatzgebiet Nord- und Ostsee, Schwellwerte sind vorlaeufige Bordheuristiken und nicht validiert; nur lokale Messmuster, keine Frontlage, keine amtliche Warnung oder Vorhersage. Amtliche Seewetterberichte bleiben massgeblich. Genaue Schwellwerte: AI_WORKING_STATE.md.
+
+Offen: Validierung gegen reale Messungen und DWD-Berichte, Schwellwert-Tuning, NMEA 2000/HALMET, persistente Historie, raeumliche Wetterdaten, amtliche Warnungen.
+
+Schutzregel: Layout, Informationshierarchie, vorsichtige Wortwahl, numerische Belegzeilen und DAY/NIGHT nur nach ausdruecklicher Freigabe aendern.
