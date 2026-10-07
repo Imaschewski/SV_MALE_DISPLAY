@@ -395,3 +395,45 @@ Alle Auswertungen nutzen die vorhandene 36-h-RAM-Wetterhistorie (meteo_history_a
 ### Schutzregel
 
 Zukuenftige Wetterarbeit muss Seitenlayout, Informationshierarchie, vorsichtige lokale Musterwortwahl, numerische Belegzeilen und DAY/NIGHT-Verhalten erhalten, sofern nicht ausdruecklich anders freigegeben.
+## Architekturgrenze HALMET / DISPLAY (freigegeben 2026-10-07)
+
+Status: freigegebene Architekturentscheidung. Keine Implementierung, keine Protokolländerung, keine UI-Änderung.
+
+### HALMET besitzt (Sensor-Domäne, Single Source of Truth)
+
+- Sensorerfassung, Kalibrierung, Linearisierung, Filterung, Plausibilitätsprüfung
+- Umrechnung in physikalische Einheiten
+- persistente Kalibrierdaten
+- Beispiele: Kraftstofftank-, Frischwassertank-, Fäkalientank-Kalibrierung, Drehzahl-Kalibrierung, künftige Sensoren
+- HALMET ist alleiniger Eigentümer aller Kalibrierdaten.
+- Nur Rohdaten und kalibrierte Messwerte dürfen HALMET verlassen. Keine Wetterdiagnosen, Wetterinterpretationen, Trendmeldungen, Frontmuster oder UI-spezifischen Bewertungen.
+
+### DISPLAY besitzt (Darstellung und Interpretation)
+
+- UI, Graphen, 36-h-Historie, Trendberechnung
+- Wetterinterpretation, Wettermustererkennung, Benutzermeldungen
+- Kalibrierdialoge und Kalibrierstatus-Anzeige
+- DISPLAY besitzt niemals Kalibrierwerte oder Koeffizienten.
+
+### Wetter
+
+- Wetter bleibt DISPLAY-Funktion.
+- HALMET liefert nur kalibrierte Livewerte: Luftdruck, Temperatur, Luftfeuchte, TWS, Böe, TWD/TWA, künftige meteorologische Sensoren.
+- DISPLAY besitzt Historie, Graphen, Trenderkennung, Wetterregeln, Mustererkennung und Wettermeldungen (z. B. LOKALE STURMSIGNALE ERKENNBAR, LOKALES MUSTER PASSEND ZU EINER KALTFRONT, DRUCKFALL ERKENNBAR, KEIN MARKANTES LOKALES WETTERSIGNAL). Diese dürfen nicht nach HALMET wandern.
+- Das bestehende Wetterverhalten entspricht bereits dieser Architektur.
+
+### Kalibrier-Interaktionsmodell (künftig)
+
+DISPLAY fordert Aktion an -> HALMET führt Kalibrierung durch -> HALMET speichert -> HALMET bestätigt -> DISPLAY lädt Kalibriermetadaten und Status neu. DISPLAY hält nie eine maßgebliche Kopie.
+
+Logische Protokollkonzepte (nur Konzept, keine Payloads): Capability-Abfrage, Kalibrierstatus-Abfrage, Kalibriermetadaten, Kalibrierung starten/abbrechen, Live-Rohwerte, Kalibrierpunkt übermitteln, speichern, verwerfen, Rücksetzen auf Standard, Ergebnis- und Fehlermeldung.
+
+### Bekannte architektonische Schuld
+
+- Feste Tankkapazität im DISPLAY (TANK_CAPACITY_L in src/ui.cpp) ist vorläufig.
+- Tankkapazität und Litermengen sollen künftig von HALMET stammen; DISPLAY soll kalibrierte Tankdaten und Metadaten von HALMET verwenden.
+- Der RPM-Skalenendwert im UI ist reine Darstellung und derzeit unkritisch.
+
+### Schutzregel
+
+Sensorverarbeitung -> HALMET. Interpretation und Darstellung -> DISPLAY. Abweichungen nur nach ausdrücklicher Freigabe.

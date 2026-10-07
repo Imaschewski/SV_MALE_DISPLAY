@@ -87,3 +87,11 @@ Grenzen: Einsatzgebiet Nord- und Ostsee, Schwellwerte sind vorlaeufige Bordheuri
 Offen: Validierung gegen reale Messungen und DWD-Berichte, Schwellwert-Tuning, NMEA 2000/HALMET, persistente Historie, raeumliche Wetterdaten, amtliche Warnungen.
 
 Schutzregel: Layout, Informationshierarchie, vorsichtige Wortwahl, numerische Belegzeilen und DAY/NIGHT nur nach ausdruecklicher Freigabe aendern.
+## Architekturgrenze HALMET / DISPLAY (freigegeben 2026-10-07)
+
+- HALMET: Sensorerfassung, Kalibrierung, Linearisierung, Filterung, Plausibilität, Einheitenumrechnung, persistente Kalibrierdaten (Tanks, Drehzahl, künftige Sensoren). Alleinige Wahrheitsquelle; nur Rohdaten und kalibrierte Messwerte verlassen HALMET.
+- DISPLAY: UI, Graphen, 36-h-Historie, Trends, Wetterinterpretation und -muster, Meldungen, Kalibrierdialoge und -statusanzeige. Keine Kalibrierwerte oder Koeffizienten im DISPLAY.
+- Wetter bleibt DISPLAY-Funktion; HALMET liefert nur kalibrierte Livewerte (Druck, Temperatur, Feuchte, TWS, Böe, TWD/TWA).
+- Kalibrierablauf (künftig): DISPLAY fordert an, HALMET kalibriert, speichert und bestätigt, DISPLAY lädt Metadaten neu.
+- Bekannte Schuld: feste Tankkapazität im DISPLAY ist vorläufig und soll künftig von HALMET kommen.
+- Schutzregel: Sensorverarbeitung -> HALMET, Interpretation und Darstellung -> DISPLAY. Details: AI_WORKING_STATE.md.
