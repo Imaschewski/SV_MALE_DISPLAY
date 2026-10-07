@@ -151,6 +151,45 @@ Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
 - DAY und NIGHT nutzen identische Geometrie, Positionen, Abmessungen, Schriften, Abstände und Rahmen.
 - Keine Persistenz: nach Reset ist TAG aktiv.
 
+### HELLIGKEIT-Test (Hardware bestätigt 2026-10-06)
+
+- DISPLAY-Abschnitte HELLIGKEIT, MODUS und DARSTELLUNG akzeptiert.
+- PWM-Richtung auf Hardware verifiziert (active-low): `pwm = 97 - (percent * 97 / 100)`; 100 % = maximale Helligkeit (PWM 0), Minus dunkler, Plus heller, 10 % bleibt sichtbar und nutzbar.
+- Schritt 10 %, Bereich 10–100 %, IO2 bleibt immer aktiv, kein 0 %.
+- Umsetzung: `backlight_test_pwm()` in `backlight.cpp/.h`, Aufruf aus den `-`/`+`-Callbacks in `ui.cpp`. Die temporären Textanzeigen (`HELLIGKEIT: XX %`, `PWM: YY`) sind entfernt; der Wert steht nur zwischen den Tasten.
+- Helligkeit und Darstellung sind dauerhaft getrennte Belange: TAG, NACHT, AUTO und MODUS ändern die Helligkeit nie.
+- Offen: Helligkeit ist noch nicht in NVS persistiert (nach Reset 100 %), `backlight_test_pwm` ist noch eine Testfunktion und nicht an `day`/`night`/Modus/Alarm/Wake angebunden; AUTO unter DARSTELLUNG und AUTOMATISCH AUS ohne Funktion.
+
+## Hardware-akzeptierter MOTOR-Screen (Baseline, 2026-10-07)
+
+Nutzerbestätigung: `ACCEPTED ON HARDWARE`. Nur UI in `src/ui.cpp` (`show_motor()`, `update_page_values()`, `style_rpm_gauge()`); nicht neu gestalten.
+
+Drehzahlanzeige (links, ca. zwei Drittel des Screens):
+
+- Großes analoges Rundinstrument (LVGL Scale, ca. 400 px) mit sichtbarer Nadel und Nabe.
+- Skala 0–3000 U/min, 270°, Hauptmarken alle 500 mit Beschriftung 0, 500 … 3000, Nebenmarken alle 100.
+- Beschriftungen liegen außerhalb des Tick-Rings und verdecken keine Marken.
+- Kein rechteckiger Rahmen um das Instrument.
+- Digitaler RPM-Wert in der Mitte, darunter `U/min` und Maschinenstunden.
+- Datenquelle unverändert: `m.rpm`, `m.hours`; Nadelwert auf 0–3000 begrenzt.
+- Synthetische Werte bleiben orange.
+
+Dieseltank (rechts, einziges Element der rechten Seite):
+
+- Kein ABGAS- und kein AUSSEN-Feld mehr.
+- Rechteckiger, aufrechter Tank mit Rahmen; Beschriftung `DIESEL` darüber.
+- Füllstand proportional zu `m.diesel_percent` (0–100 % begrenzt), Oberfläche als stilisierte Welle (nicht animiert), Füllung bleibt innerhalb des Tanks.
+- Prozentwert `XX %` im Flüssigkeitsbereich zentriert.
+- Darunter `XX l / 150 l` (Liter = Prozent × 150 / 100, gerundet; kein neues Datenfeld).
+- Füllfarbe: ab 30 % normal (gedämpft, teiltransparent), unter 30 % orange (`0xF2A03D`), unter 15 % rot (`0xC62828`); nur die Flüssigkeit wird eingefärbt.
+- DAY und NIGHT unterstützt.
+
+Schutzregeln:
+
+- DAY-Baseline, NIGHT-Palette B, DISPLAY-Architektur und die Trennung Helligkeit/Darstellung bleiben unverändert.
+- AppModel, SyntheticDataProvider und bestehende Datenquellen bleiben unverändert.
+- Änderungen am MOTOR-Screen nur nach ausdrücklicher Freigabe.
+
 ## Geschützte Dateien
 
 Während normaler UI-Iterationen nicht verändern:

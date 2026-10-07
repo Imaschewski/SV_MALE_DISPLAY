@@ -125,8 +125,17 @@ namespace svmale
     static lv_obj_t *depthTile = nullptr;
     static lv_obj_t *depthNameL = nullptr;
     static lv_obj_t *motorRpmHoursL = nullptr;
+    static lv_obj_t *motorHoursL = nullptr;
+    static lv_obj_t *motorScale = nullptr;
+    static lv_obj_t *motorNeedle = nullptr;
+    static constexpr float RPM_MAX = 3000.0f;
     static lv_obj_t *motorTankL = nullptr;
-    static lv_obj_t *motorOtherL = nullptr;
+    static lv_obj_t *motorTankLitersL = nullptr;
+    static constexpr int TANK_COLS = 24;
+    static lv_obj_t *motorTankCols[TANK_COLS] = {};
+    static constexpr int TANK_WAVE_AMP = 5;
+    static constexpr int TANK_INNER_W = 144;
+    static constexpr int TANK_INNER_H = 274;
     static lv_obj_t *dieselTankL = nullptr;
     static lv_obj_t *freshwaterTankL = nullptr;
     static lv_obj_t *graphBody = nullptr;
@@ -350,8 +359,13 @@ namespace svmale
         latL = nullptr;
         lonL = nullptr;
         motorRpmHoursL = nullptr;
+        motorHoursL = nullptr;
+        motorScale = nullptr;
+        motorNeedle = nullptr;
         motorTankL = nullptr;
-        motorOtherL = nullptr;
+        motorTankLitersL = nullptr;
+        for (int i = 0; i < TANK_COLS; ++i)
+            motorTankCols[i] = nullptr;
         dieselTankL = nullptr;
         freshwaterTankL = nullptr;
         graphBody = nullptr;
@@ -492,22 +506,83 @@ namespace svmale
         }
         if (motorRpmHoursL != nullptr)
         {
-            snprintf(value_text, sizeof(value_text), "%.0f rpm\n%.1f h", m.rpm, m.hours);
+            snprintf(value_text, sizeof(value_text), "%.0f", m.rpm);
             lv_label_set_text(motorRpmHoursL, value_text);
             lv_obj_set_style_text_color(motorRpmHoursL, value_color, LV_PART_MAIN);
         }
+        if (motorHoursL != nullptr)
+        {
+            snprintf(value_text, sizeof(value_text), "%.1f h", m.hours);
+            lv_label_set_text(motorHoursL, value_text);
+            lv_obj_set_style_text_color(motorHoursL, value_color, LV_PART_MAIN);
+        }
+        if (motorScale != nullptr && motorNeedle != nullptr)
+        {
+            float rpm = m.rpm;
+            if (!(rpm > 0.0f))
+                rpm = 0.0f;
+            if (rpm > RPM_MAX)
+                rpm = RPM_MAX;
+            lv_scale_set_line_needle_value(motorScale, motorNeedle, 170, static_cast<int32_t>(rpm));
+            lv_obj_set_style_line_color(motorNeedle, value_color, LV_PART_MAIN);
+        }
         if (motorTankL != nullptr)
         {
-            snprintf(value_text, sizeof(value_text), "%.0f %%\n%.0f l", m.diesel_percent, m.diesel);
+            float pct = m.diesel_percent;
+            if (!(pct > 0.0f))
+                pct = 0.0f;
+            if (pct > 100.0f)
+                pct = 100.0f;
+            const int level_h = static_cast<int>(TANK_INNER_H * pct / 100.0f + 0.5f);
+            // >= 30 % normal, 15..30 % orange, < 15 % red; applies to the liquid only.
+            lv_color_t fill = themed(COLOR_MUTED);
+            lv_opa_t fill_opa = LV_OPA_60;
+            if (pct < 15.0f)
+            {
+                fill = lv_color_hex(0xC62828);
+                fill_opa = LV_OPA_COVER;
+            }
+            else if (pct < 30.0f)
+            {
+                fill = lv_color_hex(0xF2A03D);
+                fill_opa = LV_OPA_COVER;
+            }
+            const int base = level_h < TANK_WAVE_AMP ? TANK_WAVE_AMP
+                             : (level_h > TANK_INNER_H - TANK_WAVE_AMP ? TANK_INNER_H - TANK_WAVE_AMP : level_h);
+            for (int i = 0; i < TANK_COLS; ++i)
+            {
+                if (level_h <= 0)
+                {
+                    lv_obj_add_flag(motorTankCols[i], LV_OBJ_FLAG_HIDDEN);
+                    continue;
+                }
+                int h = base + static_cast<int>(lroundf(TANK_WAVE_AMP * sinf(i * 6.2831853f / 12.0f)));
+                if (h > TANK_INNER_H)
+                    h = TANK_INNER_H;
+                if (h < 1)
+                    h = 1;
+                lv_obj_clear_flag(motorTankCols[i], LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_size(motorTankCols[i], TANK_INNER_W / TANK_COLS, h);
+                lv_obj_set_pos(motorTankCols[i], i * (TANK_INNER_W / TANK_COLS), TANK_INNER_H - h);
+                lv_obj_set_style_bg_color(motorTankCols[i], fill, LV_PART_MAIN);
+                lv_obj_set_style_bg_opa(motorTankCols[i], fill_opa, LV_PART_MAIN);
+            }
+            snprintf(value_text, sizeof(value_text), "%.0f %%", pct);
             lv_label_set_text(motorTankL, value_text);
-            lv_obj_set_style_text_color(motorTankL, value_color, LV_PART_MAIN);
-        }
-        if (motorOtherL != nullptr)
-        {
-            snprintf(value_text, sizeof(value_text), "ABGAS %.0f°C\nAUSSEN %.1f°C",
-                     m.exhaust_temperature, m.outside);
-            lv_label_set_text(motorOtherL, value_text);
-            lv_obj_set_style_text_color(motorOtherL, value_color, LV_PART_MAIN);
+            lv_obj_set_style_text_color(motorTankL,
+                                        pct >= 30.0f ? value_color : themed(COLOR_TEXT), LV_PART_MAIN);
+            int cy = TANK_INNER_H - level_h / 2;
+            if (cy < 24)
+                cy = 24;
+            if (cy > TANK_INNER_H - 24)
+                cy = TANK_INNER_H - 24;
+            lv_obj_align(motorTankL, LV_ALIGN_TOP_MID, 0, cy - 20);
+            if (motorTankLitersL != nullptr)
+            {
+                snprintf(value_text, sizeof(value_text), "%.0f l / 150 l", floorf(pct * 150.0f / 100.0f + 0.5f));
+                lv_label_set_text(motorTankLitersL, value_text);
+                lv_obj_set_style_text_color(motorTankLitersL, value_color, LV_PART_MAIN);
+            }
         }
         if (dieselTankL != nullptr)
         {
@@ -540,13 +615,119 @@ namespace svmale
         update_page_values();
     }
 
+    // Scale parts are not covered by remap_tree, so they are colored explicitly (also on theme change).
+    static void style_rpm_gauge()
+    {
+        if (motorScale == nullptr)
+            return;
+        const lv_color_t text = themed(COLOR_TEXT);
+        const lv_color_t muted = themed(COLOR_MUTED);
+        lv_obj_set_style_line_color(motorScale, muted, LV_PART_MAIN);
+        lv_obj_set_style_line_color(motorScale, text, LV_PART_INDICATOR);
+        lv_obj_set_style_line_color(motorScale, muted, LV_PART_ITEMS);
+    }
+
     static void show_motor()
     {
         clear_page(false);
         page_title("MOTOR");
-        info_panel(24, 70, 390, 350, "DREHZAHL / MASCHINENSTUNDEN", "---- rpm\n---.- h", &motorRpmHoursL);
-        info_panel(450, 70, 390, 170, "DIESELTANK", "-- %\n-- l", &motorTankL);
-        info_panel(450, 260, 390, 160, "WEITERE MOTORDATEN", "NICHT VERFÜGBAR", &motorOtherL);
+
+        lv_obj_t *panel = lv_obj_create(mainc);
+        lv_obj_set_pos(panel, 23, 7);
+        lv_obj_set_size(panel, 540, 530);
+        lv_obj_set_style_bg_opa(panel, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(panel, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(panel, 0, LV_PART_MAIN);
+        lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+
+        constexpr int scale_size = 400;
+        constexpr int label_radius = scale_size / 2 + 34;
+        motorScale = lv_scale_create(panel);
+        lv_obj_set_size(motorScale, scale_size, scale_size);
+        lv_obj_align(motorScale, LV_ALIGN_CENTER, 0, 0);
+        lv_scale_set_mode(motorScale, LV_SCALE_MODE_ROUND_INNER);
+        lv_scale_set_range(motorScale, 0, static_cast<int32_t>(RPM_MAX));
+        lv_scale_set_angle_range(motorScale, 270);
+        lv_scale_set_rotation(motorScale, 135);
+        lv_scale_set_total_tick_count(motorScale, 31);
+        lv_scale_set_major_tick_every(motorScale, 5);
+        lv_scale_set_label_show(motorScale, false);
+        lv_obj_set_style_bg_opa(motorScale, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(motorScale, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(motorScale, 0, LV_PART_MAIN);
+        lv_obj_set_style_line_width(motorScale, 2, LV_PART_MAIN);
+        lv_obj_set_style_line_width(motorScale, 4, LV_PART_INDICATOR);
+        lv_obj_set_style_length(motorScale, 24, LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(motorScale, 2, LV_PART_ITEMS);
+        lv_obj_set_style_length(motorScale, 12, LV_PART_ITEMS);
+        lv_obj_remove_flag(motorScale, LV_OBJ_FLAG_CLICKABLE);
+        style_rpm_gauge();
+
+        // Labels are placed outside the tick ring so they can never cover ticks.
+        for (int v = 0; v <= 3000; v += 500)
+        {
+            char txt[6];
+            snprintf(txt, sizeof(txt), "%d", v);
+            lv_obj_t *lbl = mklabel(panel, txt, &lv_font_montserrat_22);
+            const float a = (135.0f + 270.0f * v / RPM_MAX) * 3.14159265f / 180.0f;
+            lv_obj_align(lbl, LV_ALIGN_CENTER,
+                         static_cast<int>(label_radius * cosf(a) + (cosf(a) >= 0 ? 0.5f : -0.5f)),
+                         static_cast<int>(label_radius * sinf(a) + (sinf(a) >= 0 ? 0.5f : -0.5f)));
+        }
+
+        motorNeedle = lv_line_create(motorScale);
+        lv_obj_set_style_line_width(motorNeedle, 6, LV_PART_MAIN);
+        lv_obj_set_style_line_rounded(motorNeedle, true, LV_PART_MAIN);
+        lv_obj_set_style_line_color(motorNeedle, themed(COLOR_TEXT), LV_PART_MAIN);
+
+        lv_obj_t *hub = lv_obj_create(panel);
+        lv_obj_set_size(hub, 24, 24);
+        lv_obj_align(hub, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(hub, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(hub, 0, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(hub, 0, LV_PART_MAIN);
+        lv_obj_clear_flag(hub, LV_OBJ_FLAG_CLICKABLE);
+
+        motorRpmHoursL = mklabel(panel, "----", &lv_font_montserrat_48);
+        lv_obj_align(motorRpmHoursL, LV_ALIGN_CENTER, 0, 62);
+        lv_obj_t *unit = mklabel(panel, "U/min", &lv_font_montserrat_22, COLOR_MUTED);
+        lv_obj_align(unit, LV_ALIGN_CENTER, 0, 106);
+        motorHoursL = mklabel(panel, "---.- h", &lv_font_montserrat_22);
+        lv_obj_align(motorHoursL, LV_ALIGN_CENTER, 0, 136);
+
+        // Stylized diesel tank, right third.
+        lv_obj_t *tankLabel = mklabel(mainc, "DIESEL", &lv_font_montserrat_24, COLOR_MUTED);
+        lv_obj_set_width(tankLabel, 160);
+        lv_obj_set_style_text_align(tankLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(tankLabel, 733 - 80, 76);
+        lv_obj_t *tank = lv_obj_create(mainc);
+        lv_obj_set_pos(tank, 733 - 75, 112);
+        lv_obj_set_size(tank, TANK_INNER_W + 6, TANK_INNER_H + 6);
+        style_panel(tank);
+        lv_obj_set_style_border_color(tank, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_border_width(tank, 3, LV_PART_MAIN);
+        for (int i = 0; i < TANK_COLS; ++i)
+        {
+            lv_obj_t *col = lv_obj_create(tank);
+            square(col);
+            lv_obj_set_style_bg_opa(col, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+            lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
+            motorTankCols[i] = col;
+        }
+        motorTankL = mklabel(tank, "-- %", &lv_font_montserrat_32);
+        lv_obj_set_width(motorTankL, TANK_INNER_W);
+        lv_obj_set_style_text_align(motorTankL, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        motorTankLitersL = mklabel(mainc, "-- l / 150 l", &lv_font_montserrat_24);
+        lv_obj_set_width(motorTankLitersL, 200);
+        lv_obj_set_style_text_align(motorTankLitersL, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(motorTankLitersL, 733 - 100, 404);
         update_page_values();
     }
 
@@ -702,6 +883,7 @@ namespace svmale
             return;
         night_theme = night;
         remap_tree(screen, night);
+        style_rpm_gauge();
         update_status_indicators();
         update_time_display();
         update_page_values();
@@ -717,11 +899,9 @@ namespace svmale
     // TEMPORARY DIAGNOSTIC: PWM direction test, no NVS, no persistence.
     static int testBrightness = 100;
     static lv_obj_t *testValueLabel = nullptr;
-    static lv_obj_t *testInfoLabel = nullptr;
 
     static void test_brightness_refresh(bool apply)
     {
-        const int pwm = 97 - (testBrightness * 97 / 100);
         if (apply)
             backlight_test_pwm(static_cast<uint8_t>(testBrightness));
         char buf[40];
@@ -729,11 +909,6 @@ namespace svmale
         {
             snprintf(buf, sizeof(buf), "%d %%", testBrightness);
             lv_label_set_text(testValueLabel, buf);
-        }
-        if (testInfoLabel)
-        {
-            snprintf(buf, sizeof(buf), "HELLIGKEIT: %d %%   PWM: %d", testBrightness, pwm);
-            lv_label_set_text(testInfoLabel, buf);
         }
     }
 
@@ -766,8 +941,6 @@ namespace svmale
         lv_obj_t *heading = mklabel(settingsBody, "HELLIGKEIT", &lv_font_montserrat_22, COLOR_MUTED);
         lv_obj_set_pos(heading, 24, 10);
         testValueLabel = display_adjust_row(40, 24, 150, 54, 196, "100 %");
-        testInfoLabel = mklabel(settingsBody, "", &lv_font_montserrat_22, COLOR_MUTED);
-        lv_obj_set_pos(testInfoLabel, 200, 10);
         test_brightness_refresh(false);
 
         heading = mklabel(settingsBody, "MODUS", &lv_font_montserrat_22, COLOR_MUTED);
