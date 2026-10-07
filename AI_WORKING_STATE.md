@@ -437,3 +437,31 @@ Logische Protokollkonzepte (nur Konzept, keine Payloads): Capability-Abfrage, Ka
 ### Schutzregel
 
 Sensorverarbeitung -> HALMET. Interpretation und Darstellung -> DISPLAY. Abweichungen nur nach ausdrücklicher Freigabe.
+## Drehzahlkalibrierung (SETUP -> SCHIFF -> DREHZAHL) - hardwaregetestet und vom Nutzer akzeptiert
+
+Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben): Faktor vorläufig lokal im DISPLAY.
+
+### Bedienablauf
+
+- Zwei normale Eingabekacheln: FAKTOR und REFERENZDREHZAHL. Keine Radio-Buttons, keine "(X)"/"( )"-Anzeige, keine Modusumschaltung.
+- FAKTOR: öffnet modalen Zahlendialog mit Touch-Tastatur (Dezimalzahl, vorausgefüllt). Der eingegebene Faktor wird als Kalibrierwert verwendet.
+- REFERENZDREHZAHL: öffnet denselben Dialog (nur Ganzzahl, vorausgefüllt). Faktor = Referenzdrehzahl / Rohdrehzahl; dieser berechnete Faktor wird verwendet.
+- Immer genau ein Kalibrierweg aktiv: die zuletzt angetippte/bestätigte Eingabe gewinnt. Bei FAKTOR wird der Referenzwert ignoriert, bei REFERENZDREHZAHL der direkte Faktorwert.
+- ÜBERNEHMEN speichert den resultierenden Faktor; ZURÜCK verlässt die Seite. Die Seite zeigt Rohdrehzahl, angezeigte Drehzahl, Faktor und den neuen Faktor.
+- Nur Bedingung: Faktor > 0. Keine künstliche Ober- oder Untergrenze (Sensorkonzepte wie Lichtmaschine/W-Klemme mit unterschiedlicher Polpaarzahl und Übersetzung).
+- Der Faktor wirkt sofort auf alle RPM-Darstellungen (Anwendung in ui_set_model auf m.rpm).
+
+### Persistenz
+
+- Gespeichert wird ausschließlich der resultierende Faktor: NVS-Namespace "rpmcal", Key "factor", Default 1.000.
+- Vorläufig lokal im DISPLAY-NVS. Spätere Zuständigkeit: HALMET (Kalibrierung und Speicherung).
+
+### Touch-Tastatur
+
+- LVGL-Keyboard (Modus NUMBER) in einem Dialog-Panel auf settingsBody, Implementierung in rpm_dlg_open() in src/ui.cpp.
+- Positionierungsfehler behoben: lv_keyboard_create richtet das Objekt mit LV_ALIGN_BOTTOM_MID aus, lv_obj_set_pos wirkte deshalb relativ zum unteren Rand und schnitt zwei Reihen ab. Korrekt: lv_obj_align(kb, LV_ALIGN_TOP_LEFT, 16, 118) bei Größe 776x222.
+- Hardwaretest durch den Nutzer: Tastatur vollständig sichtbar und bedienbar, akzeptiert.
+
+### Bekannte Einschränkung
+
+- Es gibt kein RPM-Validitätsflag im Model; ungültige RPM erreicht die UI als 0.

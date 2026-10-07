@@ -1,3 +1,4 @@
+#include <Preferences.h>
 #include <Arduino.h>
 #include <lvgl.h>
 #include <math.h>
@@ -132,6 +133,7 @@ namespace svmale
     static lv_obj_t *depthNameL = nullptr;
     static lv_obj_t *motorRpmHoursL = nullptr;
     static lv_obj_t *motorHoursL = nullptr;
+static double motor_hours_value();
     static lv_obj_t *motorScale = nullptr;
     static lv_obj_t *motorNeedle = nullptr;
     static constexpr float RPM_MAX = 3000.0f;
@@ -689,7 +691,7 @@ namespace svmale
         }
         if (motorHoursL != nullptr)
         {
-            snprintf(value_text, sizeof(value_text), "%.1f h", m.hours);
+            snprintf(value_text, sizeof(value_text), "%.1f h", motor_hours_value());
             lv_label_set_text(motorHoursL, value_text);
             lv_obj_set_style_text_color(motorHoursL, value_color, LV_PART_MAIN);
         }
@@ -1841,13 +1843,404 @@ namespace svmale
         update_backlight_mode_selection();
     }
 
-    static void settings_tab(lv_event_t *event)
+    static void build_ship_tab();
+
+    // Navigation placeholders only: no calibration, values, storage or HALMET communication.
+    static void service_back_cb(lv_event_t *)
     {
+        lv_obj_clean(settingsBody);
+        build_ship_tab();
+    }
+
+    // Motor hours: DISPLAY-local NVS namespace "motor", key "hours". Temporary phase, no HALMET interaction.
+    static double motorHours = 0.0;
+    static bool motorLoaded = false;
+    static uint32_t motorLastMs = 0;
+    static bool motorHasLast = false;
+    static double motorUnsaved = 0.0;
+    static bool motorDirty = false;
+    static float motorEdit = 0.0f;
+    static lv_obj_t *motorValueL = nullptr;
+
+    static lv_obj_t *motorStatusL = nullptr;
+    static bool motorWasRunning = false;
+
+    static double motor_hours_value()
+    {
+        return motorHours;
+    }
+
+    static bool motor_save()
+    {
+        Preferences pr;
+        if (!pr.begin("motor", false))
+            return false;
+        const size_t written = pr.putFloat("hours", static_cast<float>(motorHours));
+        pr.end();
+        if (written == 0)
+            return false;
+        motorUnsaved = 0.0;
+        return true;
+    }
+
+    static void motor_load()
+    {
+        if (motorLoaded)
+            return;
+        motorLoaded = true;
+        Preferences pr;
+        if (!pr.begin("motor", true))
+            return;
+        motorHours = pr.getFloat("hours", 0.0f);
+        pr.end();
+    }
+
+    static void motor_refresh()
+    {
+        if (motorValueL == nullptr || !lv_obj_is_valid(motorValueL))
+            return;
+        char text[24];
+        snprintf(text, sizeof(text), "%.1f h", motorDirty ? static_cast<double>(motorEdit) : motorHours);
+        lv_label_set_text(motorValueL, text);
+    }
+
+    // Counts real elapsed time while RPM > 0; invalid RPM arrives as 0 and does not count.
+    static void motor_update()
+    {
+        motor_load();
+        const uint32_t now = millis();
+        const bool running = m.rpm > 0.0f;
+        if (motorWasRunning && !running && motorUnsaved > 0.0)
+            motor_save();
+        motorWasRunning = running;
+        if (motorHasLast && running)
+        {
+            uint32_t dt = now - motorLastMs;
+            if (dt > 5000)
+                dt = 5000;
+            const double add = dt / 3600000.0;
+            motorHours += add;
+            motorUnsaved += add;
+            if (motorUnsaved >= 0.1)
+                motor_save();
+        }
+        motorLastMs = now;
+        motorHasLast = true;
+        motor_refresh();
+    }
+
+    static void motor_step_cb(lv_event_t *event)
+    {
+        static const int steps[6] = {-100, -10, -1, 1, 10, 100};
+        const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        if (!motorDirty)
+        {
+            motorDirty = true;
+            motorEdit = static_cast<float>(motorHours);
+        }
+        motorEdit += steps[i];
+        if (motorEdit < 0.0f)
+            motorEdit = 0.0f;
+        if (motorEdit > 99999.0f)
+            motorEdit = 99999.0f;
+        motor_refresh();
+    }
+
+    static void motor_leave_timer_cb(lv_timer_t *)
+    {
+        if (motorValueL != nullptr && lv_obj_is_valid(motorValueL))
+            service_back_cb(nullptr);
+    }
+
+    static void motor_apply_cb(lv_event_t *)
+    {
+        const double previous = motorHours;
+        if (motorDirty)
+            motorHours = motorEdit;
+        const bool ok = motor_save();
+        if (!ok)
+            motorHours = previous;
+        else
+            motorDirty = false;
+        motor_refresh();
+        if (motorStatusL != nullptr && lv_obj_is_valid(motorStatusL))
+        {
+            lv_label_set_text(motorStatusL, ok ? "GESPEICHERT" : "SPEICHERN FEHLGESCHLAGEN");
+            lv_obj_set_style_text_color(motorStatusL, lv_color_hex(ok ? 0x4CAF50 : 0xFF5252), LV_PART_MAIN);
+        }
+        if (ok)
+            lv_timer_set_repeat_count(lv_timer_create(motor_leave_timer_cb, 1200, nullptr), 1);
+    }
+    static void motor_page()
+    {
+        motor_load();
+        motorDirty = false;
+        lv_obj_set_pos(mklabel(settingsBody, "MOTORSTUNDEN", &lv_font_montserrat_22, COLOR_MUTED), 24, 10);
+        lv_obj_set_pos(mklabel(settingsBody, "Aktueller Wert", &lv_font_montserrat_22), 24, 50);
+        motorValueL = mklabel(settingsBody, "", &lv_font_montserrat_48);
+        lv_obj_set_pos(motorValueL, 24, 84);
+        static const char *names[6] = {"-100", "-10", "-1", "+1", "+10", "+100"};
+        for (int i = 0; i < 6; ++i)
+            mkbutton(settingsBody, names[i], 24 + i * 132, 150, 120, 70, motor_step_cb, i);
+        motorStatusL = mklabel(settingsBody, "", &lv_font_montserrat_22);
+        lv_obj_set_pos(motorStatusL, 24, 240);
+        mkbutton(settingsBody, "ÜBERNEHMEN", 24, 300, 240, 54, motor_apply_cb);
+        mkbutton(settingsBody, "ZURÜCK", 280, 300, 240, 54, service_back_cb);
+        motor_refresh();
+    }
+    // RPM calibration factor: temporary DISPLAY-local NVS (namespace "rpmcal", key "factor"); only the factor is stored.
+    // Ownership belongs to HALMET later. Applied to m.rpm in ui_set_model so every RPM presentation uses it.
+    static float rpmFactor = 1.0f;
+    static bool rpmLoaded = false;
+    static float rpmRaw = 0.0f;
+    static int rpmMode = 0; // 0 = FAKTOR, 1 = REFERENZ
+    static float rpmEditFactor = 1.0f;
+    static float rpmEditRef = 0.0f;
+    static lv_obj_t *rpmInfoL[3] = {nullptr, nullptr, nullptr};
+    static lv_obj_t *rpmStatusL = nullptr;
+
+    static void rpm_load()
+    {
+        if (rpmLoaded)
+            return;
+        rpmLoaded = true;
+        Preferences pr;
+        if (!pr.begin("rpmcal", true))
+            return;
+        const float f = pr.getFloat("factor", 1.0f);
+        pr.end();
+        if (f > 0.0f)
+            rpmFactor = f;
+    }
+
+    static float rpm_pending_factor(bool &valid)
+    {
+        valid = true;
+        if (rpmMode == 0)
+            return rpmEditFactor;
+        if (!(rpmRaw > 0.0f))
+        {
+            valid = false;
+            return rpmFactor;
+        }
+        return rpmEditRef / rpmRaw;
+    }
+
+    static void rpm_refresh()
+    {
+        if (rpmInfoL[0] == nullptr || !lv_obj_is_valid(rpmInfoL[0]))
+            return;
+        char text[64];
+        snprintf(text, sizeof(text), "Rohdrehzahl: %.0f", rpmRaw);
+        lv_label_set_text(rpmInfoL[0], text);
+        snprintf(text, sizeof(text), "Angezeigt: %.0f", rpmRaw * rpmFactor);
+        lv_label_set_text(rpmInfoL[1], text);
+        bool valid = true;
+        const float pending = rpm_pending_factor(valid);
+        if (valid)
+            snprintf(text, sizeof(text), "Faktor: %.3f     Neu: %.3f", rpmFactor, pending);
+        else
+            snprintf(text, sizeof(text), "Faktor: %.3f     Neu: ---", rpmFactor);
+        lv_label_set_text(rpmInfoL[2], text);
+    }
+
+    static void rpm_page();
+
+    static lv_obj_t *rpmDlg = nullptr;
+    static lv_obj_t *rpmDlgTa = nullptr;
+
+    static void rpm_dlg_close()
+    {
+        if (rpmDlg != nullptr && lv_obj_is_valid(rpmDlg))
+            lv_obj_delete(rpmDlg);
+        rpmDlg = nullptr;
+        rpmDlgTa = nullptr;
+    }
+
+    static void rpm_dlg_cancel_cb(lv_event_t *)
+    {
+        rpm_dlg_close();
+    }
+
+    static void rpm_dlg_ok_cb(lv_event_t *)
+    {
+        if (rpmDlgTa != nullptr)
+        {
+            const char *txt = lv_textarea_get_text(rpmDlgTa);
+            if (rpmMode == 0)
+            {
+                const float v = strtof(txt, nullptr);
+                if (v > 0.0f)
+                    rpmEditFactor = v;
+            }
+            else
+            {
+                const long v = strtol(txt, nullptr, 10);
+                if (v >= 0)
+                    rpmEditRef = static_cast<float>(v);
+            }
+        }
+        rpm_dlg_close();
+        rpm_refresh();
+    }
+
+    // Modal numeric entry: decimal for FAKTOR, integer for REFERENZ.
+    static void rpm_dlg_open()
+    {
+        rpm_dlg_close();
+        rpmDlg = lv_obj_create(settingsBody);
+        lv_obj_set_pos(rpmDlg, 0, 0);
+        lv_obj_set_size(rpmDlg, 808, 352);
+        style_panel(rpmDlg);
+        lv_obj_set_style_border_color(rpmDlg, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_border_width(rpmDlg, 2, LV_PART_MAIN);
+        lv_obj_clear_flag(rpmDlg, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_set_pos(mklabel(rpmDlg, rpmMode == 0 ? "FAKTOR" : "REFERENZDREHZAHL", &lv_font_montserrat_22,
+                               COLOR_MUTED),
+                       16, 14);
+        rpmDlgTa = lv_textarea_create(rpmDlg);
+        lv_obj_set_pos(rpmDlgTa, 16, 48);
+        lv_obj_set_size(rpmDlgTa, 330, 56);
+        lv_textarea_set_one_line(rpmDlgTa, true);
+        lv_textarea_set_accepted_chars(rpmDlgTa, rpmMode == 0 ? "0123456789." : "0123456789");
+        lv_textarea_set_max_length(rpmDlgTa, rpmMode == 0 ? 10 : 6);
+        lv_obj_set_style_radius(rpmDlgTa, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(rpmDlgTa, themed(COLOR_BG), LV_PART_MAIN);
+        lv_obj_set_style_text_color(rpmDlgTa, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_text_font(rpmDlgTa, &lv_font_montserrat_32, LV_PART_MAIN);
+        lv_obj_set_style_border_color(rpmDlgTa, themed(COLOR_BORDER), LV_PART_MAIN);
+        char text[24];
+        if (rpmMode == 0)
+            snprintf(text, sizeof(text), "%.3f", rpmEditFactor);
+        else
+            snprintf(text, sizeof(text), "%ld", static_cast<long>(rpmEditRef));
+        lv_textarea_set_text(rpmDlgTa, text);
+
+        mkbutton(rpmDlg, "OK", 380, 48, 190, 56, rpm_dlg_ok_cb);
+        mkbutton(rpmDlg, "ABBRECHEN", 586, 48, 206, 56, rpm_dlg_cancel_cb);
+
+        lv_obj_t *kb = lv_keyboard_create(rpmDlg);
+        lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
+        lv_keyboard_set_textarea(kb, rpmDlgTa);
+        lv_obj_align(kb, LV_ALIGN_TOP_LEFT, 16, 118);
+        lv_obj_set_size(kb, 776, 222);
+        lv_obj_set_style_radius(kb, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(kb, themed(COLOR_PANEL), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(kb, themed(COLOR_ACTIVE), LV_PART_ITEMS);
+        lv_obj_set_style_text_color(kb, themed(COLOR_TEXT), LV_PART_ITEMS);
+        lv_obj_set_style_text_font(kb, &lv_font_montserrat_28, LV_PART_ITEMS);
+        lv_obj_set_style_radius(kb, 0, LV_PART_ITEMS);
+        lv_obj_add_event_cb(kb, rpm_dlg_ok_cb, LV_EVENT_READY, nullptr);
+        lv_obj_add_event_cb(kb, rpm_dlg_cancel_cb, LV_EVENT_CANCEL, nullptr);
+    }
+
+    static void rpm_mode_cb(lv_event_t *event)
+    {
+        rpmMode = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        rpmDlg = nullptr;
+        rpmDlgTa = nullptr;
+        lv_obj_clean(settingsBody);
+        rpm_page();
+        rpm_dlg_open();
+    }
+    static void rpm_apply_cb(lv_event_t *)
+    {
+        bool valid = true;
+        const float f = rpm_pending_factor(valid);
+        const char *msg = "GESPEICHERT";
+        bool ok = false;
+        if (!valid)
+            msg = "KEINE ROHDREHZAHL";
+        else if (!(f > 0.0f))
+            msg = "FAKTOR MUSS GROESSER 0 SEIN";
+        else
+        {
+            Preferences pr;
+            if (pr.begin("rpmcal", false))
+            {
+                ok = pr.putFloat("factor", f) != 0;
+                pr.end();
+            }
+            if (ok)
+            {
+                rpmFactor = f;
+                rpmEditFactor = f;
+            }
+            else
+                msg = "SPEICHERN FEHLGESCHLAGEN";
+        }
+        if (rpmStatusL != nullptr && lv_obj_is_valid(rpmStatusL))
+        {
+            lv_label_set_text(rpmStatusL, msg);
+            lv_obj_set_style_text_color(rpmStatusL, lv_color_hex(ok ? 0x4CAF50 : 0xFF5252), LV_PART_MAIN);
+        }
+        rpm_refresh();
+    }
+
+    static void rpm_page()
+    {
+        rpm_load();
+        lv_obj_set_pos(mklabel(settingsBody, "DREHZAHL", &lv_font_montserrat_22, COLOR_MUTED), 24, 6);
+        mkbutton(settingsBody, "FAKTOR", 24, 36, 240, 46, rpm_mode_cb, 0);
+        mkbutton(settingsBody, "REFERENZDREHZAHL", 280, 36, 240, 46, rpm_mode_cb, 1);
+        for (int i = 0; i < 3; ++i)
+        {
+            rpmInfoL[i] = mklabel(settingsBody, "", &lv_font_montserrat_22);
+            lv_obj_set_pos(rpmInfoL[i], 24, 94 + i * 30);
+        }
+        lv_obj_set_pos(mklabel(settingsBody, rpmMode == 0 ? "Faktor einstellen" : "Referenzdrehzahl (Ist-Wert)",
+                               &lv_font_montserrat_22, COLOR_MUTED),
+                       24, 186);
+        rpmStatusL = mklabel(settingsBody, "", &lv_font_montserrat_22);
+        lv_obj_set_pos(rpmStatusL, 540, 312);
+        mkbutton(settingsBody, "ÜBERNEHMEN", 24, 300, 240, 54, rpm_apply_cb);
+        mkbutton(settingsBody, "ZURÜCK", 280, 300, 240, 54, service_back_cb);
+        rpm_refresh();
+    }
+
+    static void rpm_open()
+    {
+        rpm_load();
+        rpmMode = 0;
+        rpmEditFactor = rpmFactor;
+        rpmEditRef = static_cast<float>(static_cast<int>(rpmRaw * rpmFactor + 0.5f));
+        rpmDlg = nullptr;
+        rpmDlgTa = nullptr;
+        rpm_page();
+    }
+    static void service_open_cb(lv_event_t *event)
+    {
+        static const char *titles[4] = {"DIESELTANK", "WASSERTANK", "DREHZAHL", "MOTORSTUNDEN"};
+        const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        lv_obj_clean(settingsBody);
+        if (i == 3)
+        {
+            motor_page();
+            return;
+        }
+        if (i == 2)
+        {
+            rpm_open();
+            return;
+        }
+        lv_obj_set_pos(mklabel(settingsBody, titles[i], &lv_font_montserrat_22, COLOR_MUTED), 24, 10);
+        lv_obj_set_pos(mklabel(settingsBody, "Funktion noch nicht implementiert", &lv_font_montserrat_22), 24, 70);
+        mkbutton(settingsBody, "ZURÜCK", 24, 300, 240, 54, service_back_cb);
+    }
+
+    static void build_ship_tab()
+    {
+        lv_obj_set_pos(mklabel(settingsBody, "KALIBRIERUNG", &lv_font_montserrat_22, COLOR_MUTED), 24, 10);
+        static const char *names[4] = {"DIESELTANK", "WASSERTANK", "DREHZAHL", "MOTORSTUNDEN"};
+        for (int i = 0; i < 4; ++i)
+            mkbutton(settingsBody, names[i], 24 + (i % 2) * 404, 56 + (i / 2) * 104, 380, 80, service_open_cb, i);
+    }    static void settings_tab(lv_event_t *event)    {
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
         update_settings_tab_selection(selected);
         const char *content[] = {
             nullptr,
-            "SCHIFFSNAME\nRUFZEICHEN\nEINHEITEN",
+            nullptr,
             "HALMET: OFFLINE\nNMEA 2000: OFFLINE\nGPS: NICHT VERFÜGBAR\nVERSIONEN / FEHLERZÄHLER"};
         lv_obj_clean(settingsBody);
         for (int i = 0; i < 3; ++i)
@@ -1857,6 +2250,11 @@ namespace svmale
         if (selected == 0)
         {
             build_display_tab();
+            return;
+        }
+        if (selected == 1)
+        {
+            build_ship_tab();
             return;
         }
         lv_obj_t *txt = mklabel(settingsBody, content[selected], &lv_font_montserrat_22);
@@ -2138,6 +2536,11 @@ namespace svmale
     void ui_set_model(const Model &value)
     {
         m = value;
+        rpm_load();
+        rpmRaw = m.rpm;
+        m.rpm = rpmRaw * rpmFactor;
+        motor_update();
+        rpm_refresh();
         update_status_indicators();
         update_time_display();
         update_page_values();
