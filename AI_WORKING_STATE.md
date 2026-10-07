@@ -276,3 +276,30 @@ Ausdrücklich NICHT akzeptiert:
 - HALMET-History, RequestHistory-Protokoll
 - Flash-/NVS-Persistenz
 - finale NMEA-2000-Graphintegration, finales Graph-Datenmodell
+
+## Kurzzeit-Wetterhistorie im RAM (2026-10-07)
+
+### Auf Hardware akzeptiert
+- GRAPHEN-UI und Zeitbereichsauswahl (1 h / 3 h / 12 h / 24 h)
+- Ein-Minuten-Samplefortschritt
+- Historie bleibt beim Wechsel von Tabs und Zeitbereichen erhalten
+- Nicht verfügbare Historie bleibt leer (kein Auffüllen, keine Extrapolation)
+- Responsive Diagrammbreite
+- Anzeigeverhalten 1 h / 3 h / 12 h / 24 h
+
+### Implementiert, vorläufig akzeptiert (noch nicht über die volle Dauer beobachtet)
+- 36-Stunden-RAM-Ringpuffer, 2160 Ein-Minuten-Samples (`include/meteo_history.h`, `src/meteo_history.cpp`)
+- Überschreiben des ältesten Samples bei vollem Puffer
+- Bucket-Reduktion bei langen Zeiträumen (240 Renderpunkte)
+- Gleichzeitiger Zugriff: Mutex, UI arbeitet nur auf Snapshot-Kopie
+- Sample: 14 Byte (Druck 0,1 hPa, Temperatur 0,1 °C, Feuchte %, TWS/Böe 0,1 kn, TWA/TWD °, Validitätsmaske); 30.240 Byte Ring + 2.880 Byte Render-Workspace
+- Sampling in `main.cpp` einmal pro Minute, unabhängig von Seite und Tab; `Model.meteo_valid` markiert gültige Werte
+- Synthetische Werte laufen über denselben Sampling-Pfad (langsame Trends, TESTDATEN)
+
+### Ausdrücklich NICHT implementiert / NICHT akzeptiert
+- Historie über Reset oder Stromausfall hinweg
+- Flash- oder NVS-Historie
+- HALMET-Historienübertragung
+- RequestHistory
+- Finale NMEA-2000-Integration
+- Finale meteorologische Auswertung (Tendenz, Prognose)

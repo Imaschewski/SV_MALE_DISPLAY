@@ -6,6 +6,7 @@
 #include "backlight.h"
 #include "ui.h"
 #include "synthetic_data_provider.h"
+#include "meteo_history.h"
 
 using namespace svmale;
 static AppModel app_model;
@@ -42,17 +43,18 @@ static void copy_synthetic_model_to_ui()
     ui_model.depth_validity = app_model.depth_meters.metadata().validity;
     ui_model.tws_validity = app_model.wind_speed_knots.metadata().validity;
     ui_model.twd_validity = app_model.true_wind_direction_degrees.metadata().validity;
+    if (app_model.humidity_percent.try_get(value)) { ui_model.humidity = value; ui_model.meteo_valid |= METEO_VALID_HUMIDITY; }
     if (app_model.sog_knots.try_get(value)) ui_model.sog = value;
     if (app_model.depth_meters.try_get(value)) ui_model.depth = value;
-    if (app_model.wind_speed_knots.try_get(value)) ui_model.tws = value;
-    if (app_model.wind_gust_knots.try_get(value)) ui_model.gust = value;
-    if (app_model.true_wind_angle_degrees.try_get(value)) ui_model.twa = value;
-    if (app_model.true_wind_direction_degrees.try_get(value)) ui_model.twd = value;
-    if (app_model.pressure_hectopascals.try_get(value)) ui_model.pressure = value;
+    if (app_model.wind_speed_knots.try_get(value)) { ui_model.tws = value; ui_model.meteo_valid |= METEO_VALID_TWS; }
+    if (app_model.wind_gust_knots.try_get(value)) { ui_model.gust = value; ui_model.meteo_valid |= METEO_VALID_GUST; }
+    if (app_model.true_wind_angle_degrees.try_get(value)) { ui_model.twa = value; ui_model.meteo_valid |= METEO_VALID_TWA; }
+    if (app_model.true_wind_direction_degrees.try_get(value)) { ui_model.twd = value; ui_model.meteo_valid |= METEO_VALID_TWD; }
+    if (app_model.pressure_hectopascals.try_get(value)) { ui_model.pressure = value; ui_model.meteo_valid |= METEO_VALID_PRESSURE; }
     if (app_model.engine_rpm.try_get(value)) ui_model.rpm = value;
     if (app_model.engine_hours.try_get(value)) ui_model.hours = value;
     if (app_model.engine_exhaust_temperature_celsius.try_get(value)) ui_model.exhaust_temperature = value;
-    if (app_model.outside_temperature_celsius.try_get(value)) ui_model.outside = value;
+    if (app_model.outside_temperature_celsius.try_get(value)) { ui_model.outside = value; ui_model.meteo_valid |= METEO_VALID_TEMPERATURE; }
     if (app_model.diesel_percent.try_get(value)) ui_model.diesel_percent = value;
     if (app_model.diesel_liters.try_get(value)) ui_model.diesel = value;
     if (app_model.freshwater_percent.try_get(value)) ui_model.fresh_percent = value;
@@ -72,6 +74,7 @@ void setup() {
     auto tp = touch_gt911_init();
     Serial.println("Touch OK");
 
+    meteo_history_init();
     Serial.println("LVGL init...");
     lvgl_port_init(lcd, tp);
     Serial.println("LVGL OK");
@@ -103,6 +106,7 @@ void loop(){
     const uint64_t elapsed_ms = millis();
     if (synthetic_provider.update(elapsed_ms, app_model)) {
         copy_synthetic_model_to_ui();
+        meteo_history_tick(ui_model, static_cast<uint32_t>(elapsed_ms));
         if (lvgl_port_lock(-1)) {
             ui_set_model(ui_model);
             lvgl_port_unlock();

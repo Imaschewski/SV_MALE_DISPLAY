@@ -52,3 +52,11 @@ Künftige Arbeiten in diesen Bereichen müssen die akzeptierte UI erhalten, sofe
 - Nicht akzeptiert: lokale History-Speicherung, 36-h-Ringpuffer, Retention, Sampling-Architektur, HALMET-History, RequestHistory, Flash-/NVS-Persistenz, finale NMEA-2000-Integration, finales Datenmodell.
 
 Künftige History-Speicherung muss die akzeptierte GRAPHEN-UI erhalten, sofern nicht ausdrücklich freigegeben.
+
+## Kurzzeit-Wetterhistorie (RAM)
+
+Auf Hardware akzeptiert: GRAPHEN-UI und Zeitbereichsauswahl, Ein-Minuten-Samplefortschritt, Historie bleibt beim Wechsel von Tabs und Zeiträumen, leere nicht verfügbare Historie, responsive Breite, Anzeige 1 h / 3 h / 12 h / 24 h.
+
+Implementiert, vorläufig akzeptiert (nicht über die volle Dauer beobachtet): 36-h-RAM-Ringpuffer mit 2160 Ein-Minuten-Samples, Überschreiben des ältesten Samples, Bucket-Reduktion bei langen Zeiträumen, gleichzeitiger Zugriff (Mutex + Snapshot).
+
+Nicht implementiert / nicht akzeptiert: Persistenz über Reset/Stromausfall, Flash/NVS-Historie, HALMET-Historienübertragung, RequestHistory, finale NMEA-2000-Integration, finale meteorologische Auswertung.

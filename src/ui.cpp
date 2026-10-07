@@ -7,6 +7,7 @@
 #include "ui.h"
 #include "backlight.h"
 #include "weather_logic.h"
+#include "meteo_history.h"
 
 extern "C" {
 LV_FONT_DECLARE(sv_latin_18);
@@ -150,12 +151,10 @@ namespace svmale
         t.liters = nullptr;
     }
     static lv_obj_t *graphBody = nullptr;
-    // Local GRAPHEN preview history only (not the final HistoryStore).
-    static constexpr int GRAPH_POINTS = 120;
-    static constexpr uint32_t GRAPH_SAMPLE_MS = 5000;
-    static float graphHist[3][GRAPH_POINTS];
-    static int graphHead = 0;
-    static int graphCount = 0;
+    // Rendered chart points; the raw history lives in meteo_history.
+    static constexpr int GRAPH_POINTS = 240;
+    // Render workspace: one field of the selected period (oldest -> newest), copied under the history lock.
+    static int16_t graphSnap[METEO_PERIOD_MAX_MIN];
     static int graphSel = 0;
     static lv_obj_t *graphChart = nullptr;
     static lv_chart_series_t *graphSeries = nullptr;
@@ -826,23 +825,6 @@ namespace svmale
         return m.twa;
     }
 
-    // One sample per 5 s, independent of the visible page.
-    static void graph_sample()
-    {
-        static uint32_t last_ms = 0;
-        static bool first = true;
-        const uint32_t now = millis();
-        if (!first && now - last_ms < GRAPH_SAMPLE_MS)
-            return;
-        first = false;
-        last_ms = now;
-        for (int s = 0; s < 3; ++s)
-            graphHist[s][graphHead] = graph_value(s);
-        graphHead = (graphHead + 1) % GRAPH_POINTS;
-        if (graphCount < GRAPH_POINTS)
-            ++graphCount;
-    }
-
     static void update_graph_tab_selection()
     {
         for (int i = 0; i < 3; ++i)
@@ -896,38 +878,91 @@ namespace svmale
         lv_obj_set_style_line_color(graphChart, themed(COLOR_BORDER), LV_PART_MAIN);
         lv_chart_set_series_color(graphChart, graphSeries, value_color);
 
-        // Display points are oldest -> newest, right-aligned; x10 fixed-point.
-        float lo = 0.0f, hi = 0.0f;
-        bool have = false;
-        float prev = NAN;
-        // The selected period is the X scale; the 10-min preview data fills only its right-hand part.
-        static const int period_s[4] = {3600, 10800, 43200, 86400};
+        // Snapshot taken under the history lock; scaling, reduction and drawing happen outside it.
+        static const uint16_t period_min[4] = {60, 180, 720, 1440};
+        static const MeteoField fields[3] = {MeteoField::Pressure, MeteoField::Tws, MeteoField::Twa};
+        const uint16_t n = period_min[graphRangeSel];
+        if (!meteo_history_snapshot(fields[s], n, graphSnap))
+            return;
+        int16_t mn = 0, mx = 0;
+        const bool have = meteo_snapshot_minmax(graphSnap, n, mn, mx);
+        // Pressure and TWS are stored in tenths already; angles are whole degrees. The chart runs x10.
+        const float lo = static_cast<float>(mn) / (s == 2 ? 1.0f : 10.0f);
+        const float hi = static_cast<float>(mx) / (s == 2 ? 1.0f : 10.0f);
+        const int32_t scale = s == 2 ? 10 : 1;
+
+        // The selected period is the full X scale. Slots without stored data stay empty (no backfill).
         for (int i = 0; i < GRAPH_POINTS; ++i)
             lv_chart_set_value_by_id(graphChart, graphSeries, i, LV_CHART_POINT_NONE);
-        for (int k = 0; k < graphCount; ++k)
+        int16_t prev = METEO_SNAPSHOT_INVALID;
+        if (n <= GRAPH_POINTS / 2)
         {
-            const int slot = GRAPH_POINTS - 1 -
-                             static_cast<int>(static_cast<int64_t>(graphCount - 1 - k) *
-                                              (GRAPH_SAMPLE_MS / 1000) * (GRAPH_POINTS - 1) / period_s[graphRangeSel]);
-            int32_t out = LV_CHART_POINT_NONE;
+            // Few samples: draw raw; neighbouring valid samples are joined as the line the chart would draw.
+            const int r = GRAPH_POINTS / n;
+            for (int i = 0; i < n; ++i)
             {
-                const float v = graphHist[s][(graphHead - graphCount + k + GRAPH_POINTS) % GRAPH_POINTS];
-                if (!isnan(v))
+                const int16_t v = graphSnap[i];
+                if (v == METEO_SNAPSHOT_INVALID)
                 {
-                    if (!have || v < lo)
-                        lo = v;
-                    if (!have || v > hi)
-                        hi = v;
-                    have = true;
-                    // Break the line at the 0/360 wrap instead of drawing a full-scale jump.
-                    if (!(s == 2 && !isnan(prev) && fabsf(v - prev) > 180.0f))
-                        out = static_cast<int32_t>(lroundf(v * 10.0f));
+                    prev = v;
+                    continue;
                 }
+                const int slot = (i + 1) * r - 1;
+                // Break the line at the 0/360 wrap instead of drawing a full-scale jump.
+                const bool join = prev != METEO_SNAPSHOT_INVALID && !(s == 2 && abs(v - prev) > 180);
+                if (join)
+                    for (int k = 1; k < r; ++k)
+                        lv_chart_set_value_by_id(graphChart, graphSeries, slot - r + k,
+                                                 (prev + (v - prev) * k / r) * scale);
+                lv_chart_set_value_by_id(graphChart, graphSeries, slot, v * scale);
                 prev = v;
             }
-            lv_chart_set_value_by_id(graphChart, graphSeries, slot, out);
         }
-
+        else
+        {
+            // Bucket reduction: 2 points per bucket. Min/max in time order, or first/last sample for angles.
+            const int buckets = GRAPH_POINTS / 2;
+            for (int b = 0; b < buckets; ++b)
+            {
+                const int i0 = b * n / buckets;
+                const int i1 = (b + 1) * n / buckets;
+                int imin = -1, imax = -1, ifirst = -1, ilast = -1;
+                for (int i = i0; i < i1; ++i)
+                {
+                    const int16_t v = graphSnap[i];
+                    if (v == METEO_SNAPSHOT_INVALID)
+                        continue;
+                    if (ifirst < 0)
+                        ifirst = i;
+                    ilast = i;
+                    if (imin < 0 || v < graphSnap[imin])
+                        imin = i;
+                    if (imax < 0 || v > graphSnap[imax])
+                        imax = i;
+                }
+                if (ifirst < 0)
+                {
+                    prev = METEO_SNAPSHOT_INVALID;
+                    continue;
+                }
+                int ia = ifirst, ib = ilast;
+                if (s != 2)
+                {
+                    ia = imin <= imax ? imin : imax;
+                    ib = imin <= imax ? imax : imin;
+                }
+                const int idx[2] = {ia, ib};
+                for (int k = 0; k < 2; ++k)
+                {
+                    const int16_t v = graphSnap[idx[k]];
+                    int32_t out = v * scale;
+                    if (s == 2 && prev != METEO_SNAPSHOT_INVALID && abs(v - prev) > 180)
+                        out = LV_CHART_POINT_NONE;
+                    prev = v;
+                    lv_chart_set_value_by_id(graphChart, graphSeries, 2 * b + k, out);
+                }
+            }
+        }
         static const char *xlabels[4][5] = {{"-60 min", "-45 min", "-30 min", "-15 min", "JETZT"},
                                             {"-3 h", "-2 h", "-1 h", "JETZT", ""},
                                             {"-12 h", "-8 h", "-4 h", "JETZT", ""},
@@ -1003,6 +1038,9 @@ namespace svmale
         char text[24];
         snprintf(text, sizeof(text), "ZEIT: %s", range_names[graphRangeSel]);
         lv_label_set_text(graphXTitleL, text);
+        static const char *span_names[4] = {"LETZTE 1 H", "LETZTE 3 H", "LETZTE 12 H", "LETZTE 24 H"};
+        if (graphSpanL != nullptr)
+            lv_label_set_text(graphSpanL, span_names[graphRangeSel]);
         for (int i = 0; i < 4; ++i)
             lv_obj_set_style_bg_color(graphRangeBtns[i],
                                       themed(i == graphRangeSel ? COLOR_ACTIVE : COLOR_PANEL), LV_PART_MAIN);
@@ -1059,7 +1097,7 @@ namespace svmale
         graphNameL = mklabel(graphBody, "", &lv_font_montserrat_24);
         lv_obj_set_pos(graphNameL, 16, 12);
         graphValueL = mklabel(graphBody, "", &lv_font_montserrat_32);
-        graphSpanL = mklabel(graphBody, "LETZTE 10 MIN", &lv_font_montserrat_18, COLOR_MUTED);
+        graphSpanL = mklabel(graphBody, "LETZTE 1 H", &lv_font_montserrat_18, COLOR_MUTED);
         graphYTitleL = mklabel(graphBody, "", &lv_font_montserrat_18, COLOR_MUTED);
         lv_obj_set_pos(graphYTitleL, 16, 50);
 
@@ -1598,7 +1636,6 @@ namespace svmale
         m = value;
         update_status_indicators();
         update_time_display();
-        graph_sample();
         update_page_values();
         graph_refresh();
 
