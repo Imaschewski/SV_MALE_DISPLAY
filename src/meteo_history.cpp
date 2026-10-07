@@ -17,6 +17,8 @@ namespace svmale
         uint16_t count = 0; // stored samples
         uint32_t last_tick_ms = 0;
         bool have_tick = false;
+        uint16_t pending_gust_dkn = 0; // highest supplied gust of the current minute
+        bool pending_gust_valid = false;
         StaticSemaphore_t mutex_storage;
         SemaphoreHandle_t mutex = nullptr;
 
@@ -70,11 +72,6 @@ namespace svmale
             {
                 s.tws_dkn = static_cast<uint16_t>(v);
                 s.valid |= METEO_VALID_TWS;
-            }
-            if ((model.meteo_valid & METEO_VALID_GUST) && scale(model.gust, 10.0f, 0.0f, 300.0f, v))
-            {
-                s.gust_dkn = static_cast<uint16_t>(v);
-                s.valid |= METEO_VALID_GUST;
             }
             if ((model.meteo_valid & METEO_VALID_TWA) && !isnan(model.twa))
             {
@@ -146,14 +143,44 @@ namespace svmale
         head = 0;
         count = 0;
         have_tick = false;
+        pending_gust_valid = false;
+        pending_gust_dkn = 0;
         unlock();
+    }
+
+    void meteo_history_observe(const Model &model)
+    {
+        int32_t v = 0;
+        if (!(model.meteo_valid & METEO_VALID_GUST) || !scale(model.gust, 10.0f, 0.0f, 300.0f, v) || !lock())
+            return;
+        if (!pending_gust_valid || v > pending_gust_dkn)
+            pending_gust_dkn = static_cast<uint16_t>(v);
+        pending_gust_valid = true;
+        unlock();
+    }
+
+    bool meteo_history_gust_pending(int16_t &dkn)
+    {
+        if (!lock())
+            return false;
+        const bool ok = pending_gust_valid;
+        if (ok)
+            dkn = static_cast<int16_t>(pending_gust_dkn);
+        unlock();
+        return ok;
     }
 
     bool meteo_history_tick(const Model &model, uint32_t now_ms)
     {
-        const MeteoHistorySample sample = build(model);
+        MeteoHistorySample sample = build(model);
         if (!lock())
             return false;
+        // The minute maximum, not the value at the sampling instant; invalid if none was supplied.
+        if (pending_gust_valid)
+        {
+            sample.gust_dkn = pending_gust_dkn;
+            sample.valid |= METEO_VALID_GUST;
+        }
         bool stored = false;
         if (!have_tick)
         {
@@ -184,6 +211,11 @@ namespace svmale
                 last_tick_ms += minutes * SAMPLE_INTERVAL_MS;
                 stored = true;
             }
+        }
+        if (stored)
+        {
+            pending_gust_valid = false;
+            pending_gust_dkn = 0;
         }
         unlock();
         return stored;
@@ -222,6 +254,20 @@ namespace svmale
         return true;
     }
 
+    bool meteo_history_snapshot2(MeteoField field_a, int16_t *out_a, MeteoField field_b, int16_t *out_b, uint16_t minutes)
+    {
+        if (out_a == nullptr || out_b == nullptr || minutes == 0 || minutes > METEO_PERIOD_MAX_MIN || !lock())
+            return false;
+        for (uint16_t i = 0; i < minutes; ++i)
+        {
+            const uint16_t age = static_cast<uint16_t>(minutes - 1 - i);
+            const bool stored = age < count;
+            out_a[i] = stored ? extract(at_age(age), field_a) : METEO_SNAPSHOT_INVALID;
+            out_b[i] = stored ? extract(at_age(age), field_b) : METEO_SNAPSHOT_INVALID;
+        }
+        unlock();
+        return true;
+    }
     bool meteo_history_at(MeteoField field, uint16_t minutes_ago, uint16_t tolerance_min, int16_t &value)
     {
         if (!lock())

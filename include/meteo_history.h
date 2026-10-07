@@ -48,6 +48,13 @@ namespace svmale
     void meteo_history_init();
     void meteo_history_clear();
 
+    // Feeds the one-minute gust accumulator with every valid supplied gust (highest value wins).
+    // Call at the supply rate, independent of the minute tick. The display never derives a gust itself.
+    void meteo_history_observe(const Model &model);
+
+    // Highest gust (0.1 kn) accumulated in the minute that is not yet committed.
+    bool meteo_history_gust_pending(int16_t &dkn);
+
     // Stores at most one sample per 60 s (first call stores immediately). Missed minutes become invalid slots.
     bool meteo_history_tick(const Model &model, uint32_t now_ms);
 
@@ -60,6 +67,9 @@ namespace svmale
     // out[minutes-1] is the newest slot; unavailable or invalid slots are METEO_SNAPSHOT_INVALID.
     // The lock is held only for the copy.
     bool meteo_history_snapshot(MeteoField field, uint16_t minutes, int16_t *out);
+
+    // Same as above for two fields from one locked pass, so both series stay time-aligned.
+    bool meteo_history_snapshot2(MeteoField field_a, int16_t *out_a, MeteoField field_b, int16_t *out_b, uint16_t minutes);
 
     // Value approximately minutes_ago minutes back (nearest valid slot within +-tolerance_min), e.g. 0, 60, 180, 720, 1440.
     bool meteo_history_at(MeteoField field, uint16_t minutes_ago, uint16_t tolerance_min, int16_t &value);

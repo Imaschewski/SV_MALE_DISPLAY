@@ -60,3 +60,13 @@ Auf Hardware akzeptiert: GRAPHEN-UI und Zeitbereichsauswahl, Ein-Minuten-Samplef
 Implementiert, vorläufig akzeptiert (nicht über die volle Dauer beobachtet): 36-h-RAM-Ringpuffer mit 2160 Ein-Minuten-Samples, Überschreiben des ältesten Samples, Bucket-Reduktion bei langen Zeiträumen, gleichzeitiger Zugriff (Mutex + Snapshot).
 
 Nicht implementiert / nicht akzeptiert: Persistenz über Reset/Stromausfall, Flash/NVS-Historie, HALMET-Historienübertragung, RequestHistory, finale NMEA-2000-Integration, finale meteorologische Auswertung.
+
+## GRAPHEN-Baseline (4 Tabs, Checkpoint 2026-10-07)
+
+Hardware akzeptiert: Tabs BAROMETER / TWS / TWA / AUSSENTEMP.; gemeinsame 36-h-RAM-Historie (1 Sample/min); Zeiträume 1/3/12/24 h; responsive Breite; gemeinsamer ZEIT-Selector; "LETZTE …" entfernt, aktueller Wert bleibt.
+- BAROMETER: dynamisch, gerundet, hPa-Gitterlabels.
+- TWS: blaue Linie, untere Grenze 0 kn, gerundete obere Grenze, durchgehend; BÖE als zweite rote Linie (NIGHT: gedämpftes bzw. kräftigeres Rot), Bucket-Maxima bleiben erhalten.
+- TWA: Winkel-Unwrapping nur zur Darstellung, dynamische Y-Achse, normalisierte Labels (000–359°).
+- AUSSENTEMP.: dynamische Skala (1/2/5/10 °C), negative Werte, Daten aus der bestehenden Historie.
+- Synthetische BÖE ist reine Visualisierung, keine gemessene Böe.
+Nicht akzeptiert: echte (DWD-kompatible) BÖE-Berechnung upstream, Protokollfelder, Persistenz, HALMET-Historie, finale N2K-Integration, Wetterauswertung.

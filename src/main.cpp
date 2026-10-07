@@ -47,7 +47,14 @@ static void copy_synthetic_model_to_ui()
     if (app_model.sog_knots.try_get(value)) ui_model.sog = value;
     if (app_model.depth_meters.try_get(value)) ui_model.depth = value;
     if (app_model.wind_speed_knots.try_get(value)) { ui_model.tws = value; ui_model.meteo_valid |= METEO_VALID_TWS; }
-    if (app_model.wind_gust_knots.try_get(value)) { ui_model.gust = value; ui_model.meteo_valid |= METEO_VALID_GUST; }
+    // Real upstream gust stays invalid until HALMET delivers a defined DWD-compatible value; only simulated gust is accepted.
+    if (app_model.wind_gust_knots.try_get(value) &&
+        app_model.wind_gust_knots.metadata().source == ValueSource::Synthetic)
+    {
+        ui_model.gust = value;
+        ui_model.gust_simulated = true;
+        ui_model.meteo_valid |= METEO_VALID_GUST;
+    }
     if (app_model.true_wind_angle_degrees.try_get(value)) { ui_model.twa = value; ui_model.meteo_valid |= METEO_VALID_TWA; }
     if (app_model.true_wind_direction_degrees.try_get(value)) { ui_model.twd = value; ui_model.meteo_valid |= METEO_VALID_TWD; }
     if (app_model.pressure_hectopascals.try_get(value)) { ui_model.pressure = value; ui_model.meteo_valid |= METEO_VALID_PRESSURE; }
@@ -106,6 +113,7 @@ void loop(){
     const uint64_t elapsed_ms = millis();
     if (synthetic_provider.update(elapsed_ms, app_model)) {
         copy_synthetic_model_to_ui();
+        meteo_history_observe(ui_model);
         meteo_history_tick(ui_model, static_cast<uint32_t>(elapsed_ms));
         if (lvgl_port_lock(-1)) {
             ui_set_model(ui_model);

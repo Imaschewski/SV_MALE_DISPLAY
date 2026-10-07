@@ -303,3 +303,39 @@ Ausdrücklich NICHT akzeptiert:
 - RequestHistory
 - Finale NMEA-2000-Integration
 - Finale meteorologische Auswertung (Tendenz, Prognose)
+
+## Hardware-akzeptierte GRAPHEN-Baseline mit 4 Tabs (Checkpoint, 2026-10-07)
+
+Ersetzt die frühere Beschreibung der drei Tabs; die Kurzzeit-Wetterhistorie (RAM) darüber bleibt gültig.
+
+### Allgemein
+- Tabs: BAROMETER, TWS, TWA, AUSSENTEMP. (gleiche Größe und Abstände)
+- Gemeinsame 36-h-RAM-Wetterhistorie, ein Sample pro Minute, kein zweiter Puffer
+- Zeiträume 1 h / 3 h / 12 h / 24 h über das gemeinsame ZEIT-Menü
+- Responsive Breite (Burger-Menü), Tabwechsel und Zeitraumwechsel löschen die Historie nicht
+- Zeile "LETZTE …" entfernt, aktueller Wert bleibt
+- 240 Renderpunkte, Bucket-Reduktion bei langen Zeiträumen
+
+### BAROMETER
+- Dynamische Min/Max-Skalierung, gerundete Achsgrenzen (5-hPa-Raster), hPa-Gitterlabels
+
+### TWS / BÖE
+- TWS: blaue Linie (DAY); untere Grenze fest 0 kn; obere Grenze gerundet über den höchsten sichtbaren Wert von TWS und BÖE; durchgehende Linie
+- BÖE: zweite, rote Linie, gleiche Achsen und gleicher Zeitraum; Bucket-Maximum bleibt erhalten, damit Spitzen sichtbar bleiben
+- NIGHT ohne Blau: TWS gedämpftes Rot, BÖE kräftigeres Rot
+- BÖE-Definition im Speicher: höchster gelieferter gültiger Upstream-Böenwert je Minute (Minutenakkumulator, `meteo_history_observe`), ungültig nur wenn in der Minute nichts geliefert wurde
+
+### TWA
+- Lokaler Windrichtungs-Trend: Winkel-Unwrapping nur für die Darstellung (kürzester Weg, Neustart nach Lücke), gespeicherte Werte bleiben 0–359°
+- Dynamische Y-Achse (Schritte 5/10/20/30 … °, Mindestspanne 20°), Labels und Kopfwert normalisiert auf 000–359°
+
+### AUSSENTEMP.
+- Daten aus `MeteoField::Temperature` der bestehenden Historie
+- Dynamische Skalierung, Schritte 1/2/5/10 °C, ganzzahlige Labels, negative Werte unterstützt
+
+### Synthetische Daten (nur UI-Bewertung)
+- Langsame Trends; BÖE simuliert: nahe TWS, deterministische Böenereignisse. Visual simulation only. This does not constitute a measured standards-based gust.
+
+### Weiterhin NICHT implementiert / NICHT akzeptiert
+- Echte BÖE: Upstream-Berechnung (HALMET: 3-s-Mittel aus wahrem Wind, ggf. DWD-Qualifikation mit 10-min-Mittel) und Protokollfelder für Böenwert/Validität
+- Persistenz über Reset, Flash/NVS-Historie, HALMET-Historienübertragung, RequestHistory, finale NMEA-2000-Integration, finale meteorologische Auswertung

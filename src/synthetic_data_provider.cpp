@@ -1,4 +1,5 @@
 #include "synthetic_data_provider.h"
+#include <math.h>
 
 namespace svmale
 {
@@ -25,6 +26,41 @@ namespace svmale
         {
             return AppValue<T>(value, metadata(unit, elapsed_ms));
         }
+        // Slow synthetic true-wind base trend (8..18 kn over 2 h).
+        float wind_base(uint64_t seconds)
+        {
+            return 8.0f + 10.0f * triangle(seconds, 7200);
+        }
+
+        // Visual simulation only. This does not constitute a measured standards-based gust.
+        // Continuous gust-speed series: close to the base trend (+0.3..1.0 kn) and never below it. Deterministic
+        // events (repeatable after restart, 3-7 min apart, 3-20 s long, +3..9 kn) lift it clearly upward.
+        // The qualification against a 10-minute mean is a separate future concept and is not simulated here.
+        bool simulated_gust(uint64_t seconds, float &gust_knots)
+        {
+            gust_knots = wind_base(seconds) + 0.3f + ((seconds * 7) % 8) * 0.1f;
+            uint64_t start = 60;
+            for (uint32_t n = 0;; ++n)
+            {
+                uint32_t h = (n + 1) * 2654435761u;
+                h ^= h >> 15;
+                h *= 2246822519u;
+                h ^= h >> 13;
+                const uint32_t interval = 180 + h % 241;
+                const uint32_t duration = 3 + (h >> 8) % 18;
+                const float addition = 3.0f + ((h >> 16) % 61) / 10.0f;
+                if (seconds < start)
+                    return true;
+                if (seconds < start + duration)
+                {
+                    const float position = static_cast<float>(seconds - start) / duration;
+                    const float shape = 1.0f - 0.3f * fabsf(2.0f * position - 1.0f);
+                    gust_knots = wind_base(seconds) + addition * shape + 0.3f;
+                    return true;
+                }
+                start += interval;
+            }
+        }
     }
 
     bool SyntheticDataProvider::update(uint64_t elapsed_ms, AppModel &model)
@@ -44,8 +80,10 @@ namespace svmale
         model.position = sample(GeoPosition{latitude, longitude}, ValueUnit::Degrees, sample_time);
         model.sog_knots = sample(4.8f + (seconds % 9) * 0.15f, ValueUnit::Knots, sample_time);
         model.depth_meters = sample(synthetic_depth, ValueUnit::Meters, sample_time);
-        model.wind_speed_knots = sample(8.0f + 10.0f * triangle(seconds, 7200), ValueUnit::Knots, sample_time);
-        model.wind_gust_knots = sample(10.5f + 10.0f * triangle(seconds, 7200), ValueUnit::Knots, sample_time);
+        model.wind_speed_knots = sample(wind_base(seconds), ValueUnit::Knots, sample_time);
+        float gust_knots = 0.0f;
+        simulated_gust(seconds, gust_knots);
+        model.wind_gust_knots = sample(gust_knots, ValueUnit::Knots, sample_time);
         model.true_wind_angle_degrees = sample(static_cast<float>((340 + seconds / 40) % 360), ValueUnit::Degrees, sample_time);
         model.true_wind_direction_degrees = sample(218.0f + 20.0f * triangle(seconds, 10800), ValueUnit::Degrees, sample_time);
 
