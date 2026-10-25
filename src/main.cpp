@@ -71,7 +71,7 @@ static void copy_synthetic_model_to_ui()
 void setup() {
     Serial.begin(115200);
     delay(1000);
-    Serial.println("START");
+    Serial.printf("START reset_reason=%d\n", (int)esp_reset_reason()); // TEMP DIAG
 
     Serial.println("LCD init...");
     auto lcd = waveshare_esp32_s3_rgb_lcd_init();

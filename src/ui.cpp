@@ -1706,8 +1706,8 @@ static double motor_hours_value();
     static void backlight_mode_select_cb(lv_event_t *event)
     {
         const int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
-        if (selected == static_cast<int>(BacklightMode::On))
-            backlight_set_mode(BacklightMode::On);
+        if (selected == static_cast<int>(BacklightMode::On) || selected == static_cast<int>(BacklightMode::Auto))
+            backlight_set_mode(static_cast<BacklightMode>(selected));
         update_backlight_mode_selection();
     }
 

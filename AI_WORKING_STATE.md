@@ -465,3 +465,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 ### Bekannte Einschränkung
 
 - Es gibt kein RPM-Validitätsflag im Model; ungültige RPM erreicht die UI als 0.
+
+## Backlight AUTO / Touch-Wake - hardwarebestaetigt 2026-10-25
+
+- Nutzer bestaetigt: AUTO schaltet nach 30 s vollstaendig AUS; Touch-Wake funktioniert 5/5; der Wake-Touch loest keine UI-Funktion aus.
+- AUS schreibt nur IO2=0; Wake schreibt nur IO2=1, ohne PWM-Schreibzugriff.
+- 30000 ms bleiben temporaerer Testtimeout; Backlight-Diagnosen und START/reset_reason bleiben erhalten.
+- Synthetischer Alarmtest bleibt deaktiviert. Andere offene Alarm-/Daten-/UI-Aenderungen sind nicht Bestandteil dieses Backlight-Commits.
+- Git-Ausgangspunkt: `1de626b`; diese Hardwarebestaetigung ersetzt aeltere Aussagen zum nicht funktionierenden AUTO/Wake.
