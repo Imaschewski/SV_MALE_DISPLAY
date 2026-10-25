@@ -508,3 +508,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - Saemtliche wiederhergestellte Architektur-/HMI-Arbeit bleibt geschuetzt und vollstaendig erhalten.
 - Vollstaendige Sicherungsbasis: `dc7ea6a`; dieser Freeze sichert zusaetzlich den deaktivierten Alarmtest und diese Statusnotiz. Keine Funktionsaenderung.
 - Dieser Abschnitt ist der aktuelle bestaetigte Stand und hat Vorrang vor widersprechenden aelteren Zwischenstaenden.
+
+## Freeze Alarm-Wake - hardwarebestaetigt 2026-10-25
+
+- Nutzer bestaetigt: AUTO schaltet vollstaendig AUS, Touch-Wake funktioniert und FIRE weckt das ausgeschaltete Display zuverlaessig.
+- Funktionierender Alarmbeginn bei AUS: ausschliesslich IO2=1, danach on=true; in genau diesem Uebergang kein hw(100). Maximale Alarmhelligkeit nach Wake ist damit noch nicht umgesetzt.
+- 30-s-Testtimeout sowie bestehende Backlight-/START- und FIRE-ON/OFF-Diagnosen bleiben erhalten.
+- Aktueller einmaliger FIRE-Test pro Neustart: 0-35 s alarmfrei, 35-45 s FIRE unquittiert, ab 45 s alarmfrei; keine zweite Alarmart.
+- Dieser bestaetigte Stand ersetzt den vorherigen Freeze hinsichtlich Alarmtest und Alarm-Wake; gesamte Architektur-/HMI-Arbeit bleibt erhalten. Ausgangsanker: `57f6409`.

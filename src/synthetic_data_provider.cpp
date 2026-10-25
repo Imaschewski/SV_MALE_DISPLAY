@@ -82,12 +82,20 @@ namespace svmale
         model.alarm_status_valid = true;
         model.alarm_active_mask = 0;
         // One-shot synthetic alarm test for alarm/backlight interaction.
-        constexpr bool SYNTHETIC_ALARM_TEST_ENABLED = false;
-        if (SYNTHETIC_ALARM_TEST_ENABLED && seconds >= 40 && seconds < 80)
+        constexpr bool SYNTHETIC_ALARM_TEST_ENABLED = true;
+        if (SYNTHETIC_ALARM_TEST_ENABLED && seconds >= 35 && seconds < 45)
         {
             model.alarm_active_mask = 1U << static_cast<uint8_t>(Alarm::Fire);
-            if (seconds >= 60)
-                model.alarm_active_mask |= 1U << static_cast<uint8_t>(Alarm::Bilge);
+        }
+        static bool fire_was_active = false;
+        const bool fire_active = model.alarm_active_mask != 0;
+        if (fire_active != fire_was_active)
+        {
+            if (fire_active)
+                Serial.println("ALARM TEST FIRE ON");
+            else
+                Serial.println("ALARM TEST FIRE OFF");
+            fire_was_active = fire_active;
         }
         model.alarm_acknowledged_mask = 0;
         model.alarm_status_received_ms = static_cast<uint32_t>(sample_time);
