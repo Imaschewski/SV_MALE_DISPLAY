@@ -524,3 +524,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - Nach Alarmende funktionieren AUTO-Off und Touch-Wake weiter.
 - 30-s-Testtimeout, bestehende Diagnosen und einmaliger FIRE-Test von 35-45 s bleiben vorerst erhalten.
 - Ausgangsanker: `0007fa1`; dieser Hardwarebefund ersetzt die vorherige Aussage, dass maximale Alarmhelligkeit nach Wake noch nicht umgesetzt sei. Sonstige Architektur-/HMI-Arbeit bleibt erhalten.
+
+## Freeze Mehrfachalarm-Anzeige - hardwarebestaetigt 2026-10-25
+
+- Nutzer bestaetigt: Touch-Wake funktioniert, FIRE weckt aus AUS, maximale Alarmhelligkeit funktioniert und AUTO funktioniert nach Alarmende weiter.
+- FIRE und BILGE funktionieren gleichzeitig; bei dieser Kombination zeigt das Overlay den Zusatzalarm als "+ BILGE".
+- Einmaliger synthetischer Test pro Neustart: 0-35 s alarmfrei, 35-40 s FIRE, 40-45 s FIRE+BILGE, ab 45 s alarmfrei; beide unquittiert.
+- 30-s-Testtimeout, bestehende Diagnosen und bestaetigte Wake-Sequenzen bleiben erhalten. Keine Quittierung, Historie oder HALMET-Protokollerweiterung.
+- Ausgangsanker: `a0deef5`; dieser Hardwarebefund ersetzt den vorherigen reinen FIRE-Teststand. Sonstige Architektur-/HMI-Arbeit bleibt erhalten.

@@ -3358,7 +3358,10 @@ static double motor_hours_value();
         if (more > 0)
         {
             char more_text[32];
-            snprintf(more_text, sizeof(more_text), more == 1 ? "+1 WEITERER ALARM" : "+%d WEITERE ALARME", more);
+            if (active == ((1U << static_cast<uint8_t>(Alarm::Fire)) | (1U << static_cast<uint8_t>(Alarm::Bilge))))
+                snprintf(more_text, sizeof(more_text), "+ BILGE");
+            else
+                snprintf(more_text, sizeof(more_text), more == 1 ? "+1 WEITERER ALARM" : "+%d WEITERE ALARME", more);
             lv_obj_t *extra = mklabel(alarmc, more_text, &lv_font_montserrat_32);
             lv_obj_align(extra, LV_ALIGN_CENTER, 0, 80);
         }

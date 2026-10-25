@@ -86,6 +86,8 @@ namespace svmale
         if (SYNTHETIC_ALARM_TEST_ENABLED && seconds >= 35 && seconds < 45)
         {
             model.alarm_active_mask = 1U << static_cast<uint8_t>(Alarm::Fire);
+            if (seconds >= 40)
+                model.alarm_active_mask |= 1U << static_cast<uint8_t>(Alarm::Bilge);
         }
         static bool fire_was_active = false;
         const bool fire_active = model.alarm_active_mask != 0;
