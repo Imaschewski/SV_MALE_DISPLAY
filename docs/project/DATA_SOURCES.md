@@ -4,13 +4,13 @@ This contract is part of accepted architecture decisions D-011 through D-018. Th
 
 ## Source Path
 
-Local sensor readings and data received from NMEA 2000 are acquired and interpreted by HALMET. HALMET generates application-level values and sends them over UART. Display consumes those messages only. NMEA 2000/CAN, PGNs, sensor buses, and HALMET internals are not Display data sources.
+Local sensor readings and data received from NMEA 2000 are acquired and interpreted by HALMET. HALMET exposes only normalized data needed for display, storage or calculations over Modbus RTU / RS-485. Display is the master/client; HALMET is slave/server 1. NMEA 2000/CAN, raw N2K telegrams, PGNs, sensor buses, and HALMET internals are not Display data sources.
 
 Confirmed 2026-10-18: HALMET is an independent sister project at `C:\Projekte\SV_MALE\HALMET`, based on official `hatlabs/HALMET-example-firmware`, branch `main`, commit `20d2a944cf4df9d7ca3ad97036b644037d31db67`. Project memories and Git histories remain separate; see [ARCHITECTURE.md](ARCHITECTURE.md) for ownership.
 
 `SIMULATION: SyntheticDataProvider -> AppModel` and `REALDATA: HALMET -> AppModel` use the identical downstream `AppModel -> Model -> UI / history / calculations` path. HALMET owns normalization, validity, age/timestamps, and sensor calibration/filtering. Missing real data stays invalid or unavailable: no tank value is not 0%, no RPM is not 0 U/min, no pressure is not normal pressure, and no wave value is not 0 m. A numeric value alone never establishes validity.
 
-The concrete HALMET-Display protocol remains undefined. Existing model fields are normalized application inputs, not agreed wire messages. Do not invent payloads, frames, message IDs, or pin assignments. Display-to-HALMET requests cover alarm acknowledgement, calibration commands/values, and later explicitly agreed controls; existing local calibration is transitional and remains untouched.
+The sole leading wire contract is [HALMET DISPLAY_INTERFACE.md](../../../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md): Modbus RTU over 2-wire RS-485, 19200 baud / 8E1, no broadcast commands or custom frame/CRC/ACK structure. Direct TTL and 115200/8N1 are superseded. Register definitions are maintained only there and remain **STATUS: DRAFT – NICHT IMPLEMENTIERUNGSVERBINDLICH**. Existing model fields are normalized application inputs, not agreed register encodings; measurement units, validity, age and field mapping remain to be agreed there. Older UART names below describe existing logical metadata, not a separate wire protocol. Display-to-HALMET requests cover alarm acknowledgement, calibration commands/values, and later explicitly agreed controls; existing local calibration is transitional and remains untouched. Without a real HALMET alarm backend, ALARM_ACK must return REJECTED, never simulated success.
 
 ## UTC and Supplied Local Offset
 

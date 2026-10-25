@@ -23,7 +23,17 @@ Use stable IDs. New decisions supersede earlier ones explicitly; do not erase th
 | D-017 | 2026-10-01 | Time-series data is held in a centralized bounded `HistoryStore` with fixed-capacity storage and no cyclic heap allocation. | Accepted; capacities, sampling rates, and retention remain OPEN. |
 | D-018 | 2026-10-01 | Alarm display data uses a separate read-only `AlarmViewModel`; HALMET remains the sole alarm authority. Display acknowledgement is only a command request and cannot change or terminate alarm state locally. | Accepted; alarm enums, sequencing, and command result details remain OPEN. |
 | D-019 | 2026-10-02 | Accept a flat burger menu with mandatory entries in this order: HOME, MOTOR, TANKS, WETTER, GRAPHEN, ALARME, SETUP. All entries are visible together when the menu is shown; HOME is selected after startup; selecting a page does not hide the menu. Preserve the top-left burger button, existing hide/show behavior, and content-area resizing. No per-entry icons are required. | Current accepted product requirement; specification in `BURGER_MENU_SPEC.md`. Firmware implementation and hardware acceptance are not implied. |
+| D-020 | 2026-10-25 | Use Modbus RTU over 2-wire RS-485: Display master/client, HALMET slave/server 1, 19200 baud / 8E1. No broadcast commands or custom frame/CRC/ACK structure; use standard Modbus functions and a maintained library. The sole leading wire contract is [HALMET DISPLAY_INTERFACE.md](../../../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md); no duplicate register table here. Only required normalized data crosses the link, never raw N2K telegrams. | Current; explicitly supersedes direct TTL, Display GPIO43/GPIO44, 115200/8N1 and RS-485-as-fallback. Ownership remains unchanged. Register map is DRAFT, not implementation-binding; HALMET pins remain unapproved. No firmware or hardware acceptance implied. |
 
 ## Supersession Record
 
 No earlier direct-NMEA-to-Display architecture decision was found in the current project-memory records. Any such direction encountered in older material is superseded by D-011; references to N2K status or coordinates describe application values shown by the HMI and do not authorize a direct NMEA 2000 connection.
+
+D-020 fixes the transport while leaving the existing logical field catalogue
+and accepted UI/domain behavior intact. Confirmed Display hardware is the
+integrated Waveshare 7B RS-485 port (TX GPIO16, RX GPIO15, automatic hardware
+direction switching, switchable 120-ohm termination). HALMET needs an external
+3.3 V transceiver; TX GPIO17, RX GPIO16 and DE/RE GPIO32 remain proposals pending
+full board-pin and hardware checks. Register semantics, command lifecycle and
+open decisions are maintained only in the leading contract. Without a real
+HALMET alarm backend, ALARM_ACK must return REJECTED, never simulated success.

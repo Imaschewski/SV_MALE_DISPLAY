@@ -10,9 +10,30 @@
 
 ## Accepted System Architecture (D-011)
 
-Hat Labs HALMET is the system controller and runs a separate firmware project from the Waveshare ESP32-S3-Touch-LCD-7B HMI (1024 x 600). Accepted flow: local sensors and NMEA 2000 feed HALMET; HALMET sends application-level UART data to Display. Display is HMI-only and sends user commands to HALMET. It owns no acquisition, CAN/NMEA 2000, sensor conversion/calibration, alarm authority/state/history, horn control, or safety-critical persistence. HALMET remains operational if UART or Display fails.
+Hat Labs HALMET is the system controller and runs a separate firmware project from the Waveshare ESP32-S3-Touch-LCD-7B HMI (1024 x 600). Local sensors and NMEA 2000 feed HALMET; Display receives normalized data over Modbus RTU / RS-485 and sends command requests to HALMET. Display owns no acquisition, CAN/NMEA 2000, sensor conversion/calibration, alarm authority/state/history, horn control, or safety-critical persistence. HALMET remains operational if the link or Display fails. Display interpretation and history ownership follow the newer architecture clarification.
 
-See `ARCHITECTURE.md` for ownership and development order, and `DATA_SOURCES.md` for the application-value contract. UART hardware/protocol parameters remain open until the application data catalogue is stable; do not invent values.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for ownership and development order, and [DATA_SOURCES.md](DATA_SOURCES.md) for the application-value contract.
+
+## Shared Interface Update (2026-10-25, documentation only)
+
+- Sole leading contract: [HALMET DISPLAY_INTERFACE.md](../../../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md); no Display-side register table.
+- Modbus RTU over 2-wire RS-485; Display master/client, HALMET slave/server 1,
+  19200 baud / 8E1. No broadcast commands or custom frame/CRC/ACK structure.
+- Confirmed: integrated Waveshare 7B RS-485 port, GPIO16 TX / GPIO15 RX,
+  automatic hardware direction switching, switchable 120-ohm termination.
+- Direct TTL, Display GPIO43/GPIO44 and 115200/8N1 are superseded.
+- HALMET external 3.3 V transceiver required; TX17/RX16/DE-RE32 are unapproved
+  implementation proposals pending full board-pin and hardware checks.
+- N2K stays on HALMET; only normalized data needed for display, storage or
+  calculations is transferred, never raw N2K telegrams.
+- Register map: **STATUS: DRAFT – NICHT IMPLEMENTIERUNGSVERBINDLICH**.
+  Lifecycle, restart, quality/age, polling/timeouts, measurement registers and
+  Display alarm behavior on link loss remain open in the leading contract.
+- Display still has no Modbus client. Alarm acknowledgement currently reports
+  TransportUnavailable; HALMET without a real alarm backend must return REJECTED.
+- No firmware, build, test or hardware acceptance is implied by this update.
+  Older implementation-status entries below are historical, not a new interface
+  specification.
 
 ## Active Work
 

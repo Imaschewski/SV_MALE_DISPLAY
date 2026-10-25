@@ -411,7 +411,7 @@ Status: freigegebene Architekturentscheidung. Keine Implementierung, keine Proto
 - Rückweg `DISPLAY → HALMET`: Alarmquittierung, Kalibrierbefehle und Kalibrierwerte; weitere Steuerbefehle nur nach ausdrücklicher Definition. Kalibrierung: DISPLAY fordert an → HALMET erfasst Rohwert, berechnet, prüft und speichert persistent → HALMET bestätigt → DISPLAY aktualisiert Anzeige/Status.
 - Lokale DISPLAY-Kalibrierlösungen bleiben unverändert als Übergangszustand bestehen; nicht als dauerhafte konkurrierende Kalibrierung weiterentwickeln.
 - HALMET liefert für Seegang insbesondere `significant_wave_height_m`, `wave_period_s`, `roll_degrees` mit Validität und Datenalter. Signifikante Wellenhöhe wird auf HALMET berechnet, im DISPLAY nicht aus Heave rekonstruiert; keine Kenntnis von PGNs oder physischen Sensorquellen im DISPLAY erforderlich.
-- Das konkrete HALMET-DISPLAY-Protokoll ist noch nicht festgelegt. Keine Payloads, Frames, Message-IDs oder Pinbelegungen spekulativ definieren.
+- Transportnachtrag 2026-10-25: Modbus RTU ueber RS-485 ist festgelegt; ausschliesslich der [gemeinsame Schnittstellenvertrag](../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md) fuehrt die Definitionen. Register und Messdatenmapping bleiben dort DRAFT/offen; keine eigenen Frames oder spekulativen Pinfreigaben.
 - Gemeinsam abgestimmt werden nur Verantwortungsgrenze, benötigte Daten, Datenrichtung, Validität/Status, Kalibrierabläufe und später das Protokoll. Keine automatische Synchronisation und keine Übernahme projektspezifischer Implementierungsdetails.
 - Diese Präzisierung ist maßgeblich gegenüber älteren, engeren HMI-Beschreibungen; sie dokumentiert keine neue Firmwareimplementierung oder Hardwareabnahme.
 
@@ -432,7 +432,7 @@ Status: freigegebene Architekturentscheidung. Keine Implementierung, keine Proto
 - persistente Kalibrierdaten
 - Beispiele: Kraftstofftank-, Frischwassertank-, Fäkalientank-Kalibrierung, Drehzahl-Kalibrierung, künftige Sensoren
 - HALMET ist alleiniger Eigentümer aller Kalibrierdaten.
-- Nur Rohdaten und kalibrierte Messwerte dürfen HALMET verlassen. Keine Wetterdiagnosen, Wetterinterpretationen, Trendmeldungen, Frontmuster oder UI-spezifischen Bewertungen.
+- Ueber die DISPLAY-Schnittstelle gehen nur normalisierte Daten, die angezeigt, gespeichert oder fuer Berechnungen benoetigt werden; keine rohen N2K-Telegramme. Keine Wetterdiagnosen, Wetterinterpretationen, Trendmeldungen, Frontmuster oder UI-spezifischen Bewertungen von HALMET.
 
 ### DISPLAY besitzt (Darstellung und Interpretation)
 
@@ -540,3 +540,16 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - `ack()` uebergibt die aktive Maske an `request_alarm_acknowledgement()` in der Datenquellengrenze (`include/data_source.h`, `src/data_source.cpp`); Ergebnis aktuell ausdruecklich `TransportUnavailable`.
 - Keine lokale Fake-Quittierung, Maskenaenderung, Overlay-Schliessung oder erfundene HALMET-Bestaetigung. Kein Transport/Protokoll implementiert; kein behauptetes submitted.
 - Ausgangsanker: `f7f8999`; bestaetigte Wake-/Backlight-Funktionen, 30-s-Testtimeout, Alarmtest und Diagnosen bleiben erhalten.
+
+## Gemeinsamer Modbus-Schnittstellenvertrag HALMET <-> DISPLAY (2026-10-25)
+
+- Einzige fuehrende Source of Truth: [HALMET DISPLAY_INTERFACE.md](../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md). Keine zweite Registertabelle im DISPLAY.
+- Modbus RTU ueber 2-Draht-RS-485; DISPLAY = Master/Client, HALMET = Slave/Server, Adresse 1; 19200 Baud, 8 Datenbits, gerade Paritaet, 1 Stoppbit (8E1).
+- Keine Broadcast-Befehle, keine eigene Frame-, CRC- oder ACK-Struktur; Modbus-Standardfunktionen und eine gepflegte Modbus-Bibliothek verwenden.
+- Bestaetigt: integrierter Waveshare-7B-RS-485-Port, GPIO16 = TX, GPIO15 = RX, hardwareseitig automatische Richtungsumschaltung, schaltbare 120-Ohm-Terminierung.
+- HALMET benoetigt einen externen 3,3-V-RS-485-Transceiver. TX GPIO17, RX GPIO16 und DE/RE GPIO32 sind ausschliesslich Implementierungsentwurf, nicht gegen die vollstaendige Boardbelegung oder auf Hardware freigegeben.
+- Die fruehere direkte TTL-UART-Verbindung mit DISPLAY GPIO43/GPIO44 und 115200/8N1 ist ausdruecklich ueberholt; RS-485 ist kein blosser Fallback mehr.
+- NMEA 2000 bleibt am HALMET. DISPLAY erhaelt nur normalisierte Daten fuer Anzeige, Speicherung oder Berechnungen, keine rohen N2K-Telegramme.
+- HALMET bleibt Single Source of Truth fuer Sensorik, Validitaet, Kalibrierung und Alarmzustaende. Ohne echtes HALMET-Alarmbackend darf ALARM_ACK nur REJECTED liefern, keinen simulierten Erfolg.
+- Registermap: STATUS: DRAFT – NICHT IMPLEMENTIERUNGSVERBINDLICH. Offene Definitionen und Hardwarefreigaben stehen ausschliesslich im fuehrenden Vertrag.
+- Nur Dokumentationskonsolidierung: keine Firmwareaenderung, kein Build/Test und keine neue Hardwareabnahme. Bestaetigte UI-, Alarm- und Backlight-Baselines bleiben unveraendert.
