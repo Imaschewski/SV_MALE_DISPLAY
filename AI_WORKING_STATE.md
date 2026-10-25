@@ -516,3 +516,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - 30-s-Testtimeout sowie bestehende Backlight-/START- und FIRE-ON/OFF-Diagnosen bleiben erhalten.
 - Aktueller einmaliger FIRE-Test pro Neustart: 0-35 s alarmfrei, 35-45 s FIRE unquittiert, ab 45 s alarmfrei; keine zweite Alarmart.
 - Dieser bestaetigte Stand ersetzt den vorherigen Freeze hinsichtlich Alarmtest und Alarm-Wake; gesamte Architektur-/HMI-Arbeit bleibt erhalten. Ausgangsanker: `57f6409`.
+
+## Freeze Alarm-Wake mit maximaler Helligkeit - hardwarebestaetigt 2026-10-25
+
+- Nutzer bestaetigt: AUTO nach 30 s vollstaendig AUS, Touch-Wake und FIRE-Wake aus AUS funktionieren zuverlaessig; maximale Alarmhelligkeit funktioniert ebenfalls.
+- Alarm-Wake bleibt IO2=1 -> on=true, ohne hw(100) im Wake-Uebergang. Maximale Helligkeit folgt einmalig im folgenden backlight_tick() per PWM=0 ohne erneuten IO2-Zugriff.
+- Nach Alarmende funktionieren AUTO-Off und Touch-Wake weiter.
+- 30-s-Testtimeout, bestehende Diagnosen und einmaliger FIRE-Test von 35-45 s bleiben vorerst erhalten.
+- Ausgangsanker: `0007fa1`; dieser Hardwarebefund ersetzt die vorherige Aussage, dass maximale Alarmhelligkeit nach Wake noch nicht umgesetzt sei. Sonstige Architektur-/HMI-Arbeit bleibt erhalten.
