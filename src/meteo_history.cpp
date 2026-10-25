@@ -83,6 +83,14 @@ namespace svmale
                 s.twd_deg = angle(model.twd);
                 s.valid |= METEO_VALID_TWD;
             }
+            float wave;
+            if (model.significant_wave_height_m.try_get(wave) &&
+                model.significant_wave_height_m.metadata().unit == ValueUnit::Meters &&
+                scale(wave, 10.0f, 0.0f, 3276.7f, v))
+            {
+                s.wave_dm = static_cast<int16_t>(v);
+                s.valid |= METEO_VALID_WAVE;
+            }
             return s;
         }
 
@@ -117,6 +125,8 @@ namespace svmale
                 return static_cast<int16_t>(s.gust_dkn);
             case MeteoField::Twa:
                 return static_cast<int16_t>(s.twa_deg);
+            case MeteoField::Wave:
+                return s.wave_dm;
             default:
                 return static_cast<int16_t>(s.twd_deg);
             }

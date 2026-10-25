@@ -399,6 +399,32 @@ Zukuenftige Wetterarbeit muss Seitenlayout, Informationshierarchie, vorsichtige 
 
 Status: freigegebene Architekturentscheidung. Keine Implementierung, keine Protokolländerung, keine UI-Änderung.
 
+### Eigenständiges HALMET-Schwesterprojekt (bestätigt 2026-10-18)
+
+- HALMET-Firmwareprojekt: `C:\Projekte\SV_MALE\HALMET`; DISPLAY bleibt eigenständig in `C:\Projekte\SV_MALE\DISPLAY`. Getrennte Quellcodes und Git-Historien.
+- HALMET basiert direkt auf dem offiziellen Hat-Labs-Upstream `hatlabs/HALMET-example-firmware`, Branch `main`, Basis-Commit `20d2a944cf4df9d7ca3ad97036b644037d31db67`.
+- HALMET führt eigenes Projektgedächtnis: `AI_WORKING_STATE.md` sowie `docs/project/ARCHITECTURE.md`, `CURRENT_STATE.md`, `DECISIONS.md` und `DISPLAY_INTERFACE.md`.
+- HALMET ist autoritativ für Sensorerfassung, NMEA-2000-Empfang, Rohwerte, Kalibrierung, Linearisierung, sensorische Filterung, Plausibilitätsprüfung, Einheitenumrechnung, Datenvalidität, Datenalter/Zeitstempel, persistente Kalibrierdaten und normalisierte Datenbereitstellung.
+- DISPLAY bleibt HMI und Interpretation: Darstellung, Benutzerinteraktion, Graphen, 36-h-Historie, Trends, Wetterinterpretation/-hinweise, Sonnenberechnung, Mondphase, Kalibrierassistenten sowie visuelle Animation und rein optische Dämpfung. Keine eigene Messwertfilterung zur Reparatur schlechter Sensorik.
+- Gemeinsamer Pfad: `SIMULATION: SyntheticDataProvider → AppModel`; `REALDATA: HALMET → AppModel`; danach identisch `AppModel → Model → UI / Historie / Berechnungen`. Der Anschluss darf keine Neuerstellung der DISPLAY-Fachlogik erfordern.
+- Fehlende Realdaten bleiben ungültig/nicht verfügbar; ein Zahlenwert allein behauptet keine Gültigkeit. Fehlende Tank-, RPM-, Druck- oder Wellenwerte sind weder gültige Nullwerte noch plausible Ersatzwerte.
+- Rückweg `DISPLAY → HALMET`: Alarmquittierung, Kalibrierbefehle und Kalibrierwerte; weitere Steuerbefehle nur nach ausdrücklicher Definition. Kalibrierung: DISPLAY fordert an → HALMET erfasst Rohwert, berechnet, prüft und speichert persistent → HALMET bestätigt → DISPLAY aktualisiert Anzeige/Status.
+- Lokale DISPLAY-Kalibrierlösungen bleiben unverändert als Übergangszustand bestehen; nicht als dauerhafte konkurrierende Kalibrierung weiterentwickeln.
+- HALMET liefert für Seegang insbesondere `significant_wave_height_m`, `wave_period_s`, `roll_degrees` mit Validität und Datenalter. Signifikante Wellenhöhe wird auf HALMET berechnet, im DISPLAY nicht aus Heave rekonstruiert; keine Kenntnis von PGNs oder physischen Sensorquellen im DISPLAY erforderlich.
+- Das konkrete HALMET-DISPLAY-Protokoll ist noch nicht festgelegt. Keine Payloads, Frames, Message-IDs oder Pinbelegungen spekulativ definieren.
+- Gemeinsam abgestimmt werden nur Verantwortungsgrenze, benötigte Daten, Datenrichtung, Validität/Status, Kalibrierabläufe und später das Protokoll. Keine automatische Synchronisation und keine Übernahme projektspezifischer Implementierungsdetails.
+- Diese Präzisierung ist maßgeblich gegenüber älteren, engeren HMI-Beschreibungen; sie dokumentiert keine neue Firmwareimplementierung oder Hardwareabnahme.
+
+### Präzisierung der HALMET/DISPLAY-Trennung
+
+- HALMET ist das zentrale Sensor- und NMEA-2000-Gateway.
+- NMEA-2000-Daten werden von HALMET empfangen und über die HALMET↔DISPLAY-Verbindung an das DISPLAY weitergegeben.
+- Das DISPLAY besitzt keine eigene NMEA-2000-Verarbeitung.
+- Sensorische Kalibrierung, Linearisierung, Plausibilisierung und Filterung/Glättung erfolgen auf HALMET.
+- Dies gilt sowohl für direkt an HALMET angeschlossene Sensoren wie Tanks/RPM als auch für Messwerte aus NMEA 2000 wie Wind.
+- Das DISPLAY erhält aufbereitete Messwerte und übernimmt Darstellung, UI, Graphen, 36-h-Historie, Trends und Wetterinterpretation.
+- Keine zusätzliche Messwertfilterung im DISPLAY. Rein optische Anzeigeanimationen bleiben davon unberührt.
+
 ### HALMET besitzt (Sensor-Domäne, Single Source of Truth)
 
 - Sensorerfassung, Kalibrierung, Linearisierung, Filterung, Plausibilitätsprüfung

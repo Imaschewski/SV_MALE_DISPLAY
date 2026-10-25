@@ -10,6 +10,9 @@
 #include "backlight.h"
 #include "weather_logic.h"
 #include "meteo_history.h"
+#include "solar_times.h"
+#include "data_source.h"
+#include "moon_phase.h"
 
 extern "C" {
 LV_FONT_DECLARE(sv_latin_18);
@@ -85,6 +88,14 @@ namespace svmale
 
     static bool night_theme = false;
     static bool theme_locked_day = false;
+    enum class DisplayMode
+    {
+        Day,
+        Night,
+        Auto
+    };
+    static DisplayMode display_mode = DisplayMode::Day;
+    static lv_obj_t *themeButtons[3] = {nullptr, nullptr, nullptr};
 
     static uint32_t theme(uint32_t day_color)
     {
@@ -125,6 +136,12 @@ namespace svmale
     static lv_obj_t *halmetStatusLines[4] = {nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *latL = nullptr;
     static lv_obj_t *lonL = nullptr;
+    static lv_obj_t *homeGpsHintL = nullptr;
+    static char homeGpsLat[sizeof(m.lat)] = {};
+    static char homeGpsLon[sizeof(m.lon)] = {};
+    static uint32_t homeGpsUpdatedMs = 0;
+    static bool homeGpsUpdated = false;
+    static int homeGpsSeconds = -1;
     static lv_obj_t *drawerToggle = nullptr;
     static lv_obj_t *drawerToggleLabel = nullptr;
     static lv_obj_t *rightValueL[4] = {nullptr, nullptr, nullptr, nullptr};
@@ -136,7 +153,7 @@ namespace svmale
 static double motor_hours_value();
     static lv_obj_t *motorScale = nullptr;
     static lv_obj_t *motorNeedle = nullptr;
-    static constexpr float RPM_MAX = 3000.0f;
+    static constexpr float RPM_MAX = 4000.0f;
     struct TankView
     {
         static constexpr int MAX_COLS = 32;
@@ -170,6 +187,23 @@ static double motor_hours_value();
         lv_obj_t *main, *pL, *dL, *tL, *hL, *primL, *obsL[3], *footL;
     };
     static WxView wxv = {};
+    struct EnvironmentView
+    {
+        lv_obj_t *sea[2] = {};
+        lv_obj_t *roll = nullptr;
+        lv_obj_t *ship[7] = {};
+        lv_point_precise_t points[7][11] = {};
+        bool roll_valid = false;
+        float displayed_roll = 0.0f;
+        lv_obj_t *sunrise = nullptr;
+        lv_obj_t *sunset = nullptr;
+        lv_obj_t *moon = nullptr;
+        lv_obj_t *moon_disc = nullptr;
+        int moon_phase = -1;
+    };
+    static EnvironmentView environment;
+    static void environment_refresh();
+    static void environment_roll_animation(void *, int32_t value);
     static int graphSel = 0;
     static lv_obj_t *graphChart = nullptr;
     static lv_chart_series_t *graphSeries = nullptr;
@@ -188,7 +222,7 @@ static double motor_hours_value();
     static lv_obj_t *graphXLab[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     static int graphNy = 0;
     static int graphNx = 0;
-    static lv_obj_t *graphTabs[4] = {nullptr, nullptr, nullptr, nullptr};
+    static lv_obj_t *graphTabs[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *alarmBody = nullptr;
     static lv_obj_t *settingsBody = nullptr;
     static lv_obj_t *navButtons[NAV_ITEMS] = {
@@ -334,7 +368,7 @@ static double motor_hours_value();
             }
         }
 
-        const bool local_valid = m.position_valid && m.local_time_valid;
+        const bool local_valid = m.utc_time_valid && m.local_utc_offset_valid && m.local_time_valid;
         lv_label_set_text(dateL, date_text);
         lv_label_set_text(utcTimeL, utc_text);
         lv_label_set_text(localTimeL, local_valid ? m.local_time : "--:--");
@@ -406,8 +440,11 @@ static double motor_hours_value();
 
     static void clear_page(bool show_right)
     {
+        for (int i = 0; i < 3; ++i)
+            themeButtons[i] = nullptr;
         latL = nullptr;
         lonL = nullptr;
+        homeGpsHintL = nullptr;
         motorRpmHoursL = nullptr;
         motorHoursL = nullptr;
         motorScale = nullptr;
@@ -416,6 +453,8 @@ static double motor_hours_value();
         reset_tank(waterTank);
         reset_tank(tanksDiesel);
         wxv = WxView{};
+        lv_anim_del(&environment, environment_roll_animation);
+        environment = EnvironmentView{};
         graphBody = nullptr;
         graphChart = nullptr;
         graphSeries = nullptr;
@@ -435,7 +474,7 @@ static double motor_hours_value();
             graphXLab[i] = nullptr;
         graphNy = 0;
         graphNx = 0;
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
             graphTabs[i] = nullptr;
         alarmBody = nullptr;
         settingsBody = nullptr;
@@ -522,7 +561,8 @@ static double motor_hours_value();
         t.pct = mklabel(tank, "-- %", &lv_font_montserrat_32);
         lv_obj_set_width(t.pct, w);
         lv_obj_set_style_text_align(t.pct, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        t.liters = mklabel(mainc, "-- l / 150 l", &lv_font_montserrat_24);
+        t.liters = mklabel(mainc, simulation_enabled() ? "-- l / 150 l" : "-- l / -- l",
+                           &lv_font_montserrat_24);
         lv_obj_set_width(t.liters, 200);
         lv_obj_set_style_text_align(t.liters, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_pos(t.liters, cx - 100, top + 36 + h + 2 * TANK_BORDER + 12);
@@ -532,6 +572,23 @@ static double motor_hours_value();
     {
         if (t.pct == nullptr)
             return;
+        if (!simulation_enabled())
+        {
+            const float liters = water ? m.fresh : m.diesel;
+            char text[24];
+            if (isfinite(liters) && liters >= 0.0f)
+                snprintf(text, sizeof(text), "%.0f l / -- l", liters);
+            else
+                snprintf(text, sizeof(text), "-- l / -- l");
+            lv_label_set_text(t.liters, text);
+            if (!isfinite(pct) || pct < 0.0f || pct > 100.0f)
+            {
+                for (int i = 0; i < t.cols; ++i)
+                    lv_obj_add_flag(t.col[i], LV_OBJ_FLAG_HIDDEN);
+                lv_label_set_text(t.pct, "-- %");
+                return;
+            }
+        }
         if (!(pct > 0.0f))
             pct = 0.0f;
         if (pct > 100.0f)
@@ -590,20 +647,61 @@ static double motor_hours_value();
         if (cy > t.h - 24)
             cy = t.h - 24;
         lv_obj_align(t.pct, LV_ALIGN_TOP_MID, 0, cy - 20);
-        snprintf(text, sizeof(text), "%.0f l / %d l", floorf(pct * TANK_CAPACITY_L / 100.0f + 0.5f),
-                 TANK_CAPACITY_L);
-        lv_label_set_text(t.liters, text);
+        if (simulation_enabled())
+        {
+            snprintf(text, sizeof(text), "%.0f l / %d l", floorf(pct * TANK_CAPACITY_L / 100.0f + 0.5f),
+                     TANK_CAPACITY_L);
+            lv_label_set_text(t.liters, text);
+        }
         lv_obj_set_style_text_color(t.liters, value_color, LV_PART_MAIN);
+    }
+
+    static void update_home_gps()
+    {
+        if (!m.position_valid)
+        {
+            homeGpsUpdated = false;
+            homeGpsLat[0] = '\0';
+            homeGpsLon[0] = '\0';
+        }
+        if (latL == nullptr || lonL == nullptr || homeGpsHintL == nullptr)
+            return;
+        const uint32_t now = millis();
+        if (!m.position_valid)
+        {
+            lv_label_set_text(latL, "--");
+            lv_label_set_text(lonL, "--");
+        }
+        else if (!homeGpsUpdated || now - homeGpsUpdatedMs >= 30000U)
+        {
+            snprintf(homeGpsLat, sizeof(homeGpsLat), "%s", m.lat);
+            snprintf(homeGpsLon, sizeof(homeGpsLon), "%s", m.lon);
+            lv_label_set_text(latL, homeGpsLat);
+            lv_label_set_text(lonL, homeGpsLon);
+            homeGpsUpdatedMs = now;
+            homeGpsUpdated = true;
+        }
+        const uint32_t elapsed = now - homeGpsUpdatedMs;
+        const int seconds = homeGpsUpdated && elapsed < 30000U ? static_cast<int>(elapsed / 1000U) : -1;
+        if (seconds != homeGpsSeconds)
+        {
+            char text[80];
+            if (seconds >= 0)
+                snprintf(text, sizeof(text), "GPS-Anzeige wurde vor %d Sekunden aktualisiert", seconds);
+            else
+                snprintf(text, sizeof(text), "GPS-Anzeige wurde vor -- Sekunden aktualisiert");
+            lv_label_set_text(homeGpsHintL, text);
+            homeGpsSeconds = seconds;
+        }
     }
 
     static void update_page_values()
     {
-        const lv_color_t value_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
         const lv_color_t muted_color = themed(COLOR_MUTED);
-        if (latL != nullptr && lonL != nullptr && (m.n2k || m.synthetic_data))
+        update_home_gps();
+        if (latL != nullptr && lonL != nullptr && m.position_valid)
         {
-            lv_label_set_text(latL, m.lat);
-            lv_label_set_text(lonL, m.lon);
             lv_obj_set_style_text_color(latL, value_color, LV_PART_MAIN);
             lv_obj_set_style_text_color(lonL, value_color, LV_PART_MAIN);
         }
@@ -623,7 +721,8 @@ static double motor_hours_value();
                                             LV_PART_MAIN);
             if (rightValueL[0] != nullptr)
             {
-                snprintf(value_text, sizeof(value_text), "%.1f kn", m.sog);
+                snprintf(value_text, sizeof(value_text),
+                         !simulation_enabled() && !isfinite(m.sog) ? "-- kn" : "%.1f kn", m.sog);
                 lv_label_set_text(rightValueL[0], value_text);
                 lv_obj_set_style_text_color(rightValueL[0], value_color, LV_PART_MAIN);
             }
@@ -685,7 +784,8 @@ static double motor_hours_value();
         }
         if (motorRpmHoursL != nullptr)
         {
-            snprintf(value_text, sizeof(value_text), "%.0f", m.rpm);
+            snprintf(value_text, sizeof(value_text),
+                     !simulation_enabled() && !isfinite(m.rpm) ? "--" : "%.0f", m.rpm);
             lv_label_set_text(motorRpmHoursL, value_text);
             lv_obj_set_style_text_color(motorRpmHoursL, value_color, LV_PART_MAIN);
         }
@@ -697,6 +797,10 @@ static double motor_hours_value();
         }
         if (motorScale != nullptr && motorNeedle != nullptr)
         {
+            if (!simulation_enabled() && !isfinite(m.rpm))
+                lv_obj_add_flag(motorNeedle, LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_clear_flag(motorNeedle, LV_OBJ_FLAG_HIDDEN);
             float rpm = m.rpm;
             if (!(rpm > 0.0f))
                 rpm = 0.0f;
@@ -705,9 +809,9 @@ static double motor_hours_value();
             lv_scale_set_line_needle_value(motorScale, motorNeedle, 170, static_cast<int32_t>(rpm));
             lv_obj_set_style_line_color(motorNeedle, value_color, LV_PART_MAIN);
         }
-        update_tank(motorTank, m.synthetic_data ? tank_test_level(17000) : m.diesel_percent, false, value_color);
-        update_tank(waterTank, m.synthetic_data ? tank_test_level(0) : m.fresh_percent, true, value_color);
-        update_tank(tanksDiesel, m.synthetic_data ? tank_test_level(17000) : m.diesel_percent, false,
+        update_tank(motorTank, simulation_enabled() ? tank_test_level(17000) : m.diesel_percent, false, value_color);
+        update_tank(waterTank, simulation_enabled() ? tank_test_level(0) : m.fresh_percent, true, value_color);
+        update_tank(tanksDiesel, simulation_enabled() ? tank_test_level(17000) : m.diesel_percent, false,
                     value_color);
     }
 
@@ -721,10 +825,16 @@ static double motor_hours_value();
         lv_obj_align(latL, LV_ALIGN_TOP_MID, 0, 220);
         lonL = mklabel(mainc, "---°--.---' -", &lv_font_montserrat_48);
         lv_obj_align(lonL, LV_ALIGN_TOP_MID, 0, 300);
-        lv_obj_t *hint = mklabel(mainc,
-                                "GPS-Anzeige wird alle 30 Sekunden aktualisiert",
+        if (homeGpsUpdated && m.position_valid)
+        {
+            lv_label_set_text(latL, homeGpsLat);
+            lv_label_set_text(lonL, homeGpsLon);
+        }
+        homeGpsSeconds = -1;
+        homeGpsHintL = mklabel(mainc,
+                                "GPS-Anzeige wurde vor -- Sekunden aktualisiert",
                                 &lv_font_montserrat_18, COLOR_MUTED);
-        lv_obj_set_pos(hint, 24, 490);
+        lv_obj_set_pos(homeGpsHintL, 24, 490);
         update_page_values();
     }
 
@@ -764,7 +874,7 @@ static double motor_hours_value();
         lv_scale_set_range(motorScale, 0, static_cast<int32_t>(RPM_MAX));
         lv_scale_set_angle_range(motorScale, 270);
         lv_scale_set_rotation(motorScale, 135);
-        lv_scale_set_total_tick_count(motorScale, 31);
+        lv_scale_set_total_tick_count(motorScale, 41);
         lv_scale_set_major_tick_every(motorScale, 5);
         lv_scale_set_label_show(motorScale, false);
         lv_obj_set_style_bg_opa(motorScale, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -779,7 +889,7 @@ static double motor_hours_value();
         style_rpm_gauge();
 
         // Labels are placed outside the tick ring so they can never cover ticks.
-        for (int v = 0; v <= 3000; v += 500)
+        for (int v = 0; v <= 4000; v += 500)
         {
             char txt[6];
             snprintf(txt, sizeof(txt), "%d", v);
@@ -891,7 +1001,7 @@ static double motor_hours_value();
     {
         if (wxv.main == nullptr)
             return;
-        const lv_color_t val_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t val_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
         char t[64];
 
         float p6 = 0, dP3 = 0, dP12 = 0, dT3 = 0, dH3 = 0, dW1 = 0, dG1 = 0, x = 0;
@@ -993,7 +1103,7 @@ static double motor_hours_value();
             {"WINDSITUATION ENTSPANNT SICH", 1, {"Wind -5.1 kn / 1 h", "Böe -6.3 kn / 1 h", "Druck +0.9 hPa / 3 h"}},
             {"LOKALE ENTWICKLUNG NICHT EINDEUTIG", 0, {"Druck -0.6 hPa / 3 h", "Wind +3.0 kn / 1 h", "Feuchte +8 % / 3 h"}},
         };
-        if (m.synthetic_data)
+        if (simulation_enabled())
         {
             const WxDemo &d = DEMO[(millis() / 20000UL) % 14];
             prim = d.head;
@@ -1155,10 +1265,289 @@ static double motor_hours_value();
         }
     }
 
-    static void show_weather()
+    static bool environment_value(const AppValue<float> &field, ValueUnit unit, float &value)
+    {
+        return field.try_get(value) && field.metadata().unit == unit && isfinite(value);
+    }
+
+    static void environment_moon_draw(lv_event_t *event)
+    {
+        const int phase = environment.moon_phase;
+        if (phase <= 0)
+            return;
+        lv_area_t bounds;
+        lv_obj_get_coords(environment.moon_disc, &bounds);
+        lv_draw_rect_dsc_t fill;
+        lv_draw_rect_dsc_init(&fill);
+        fill.bg_color = themed(COLOR_TEXT);
+        fill.bg_opa = LV_OPA_COVER;
+        const float terminator = cosf(phase * 3.14159265f / 4.0f);
+        lv_layer_t *layer = lv_event_get_layer(event);
+        // Horizontal chords form the disc and its elliptical terminator.
+        for (int y = 2; y < 110; ++y)
+        {
+            const float offset = y - 55.5f;
+            const float edge = sqrtf(54.5f * 54.5f - offset * offset);
+            float left = -edge, right = edge;
+            if (phase < 4)
+                left = terminator * edge;
+            else if (phase > 4)
+                right = -terminator * edge;
+            lv_area_t row = {
+                bounds.x1 + 56 + static_cast<int32_t>(ceilf(left)),
+                bounds.y1 + y,
+                bounds.x1 + 55 + static_cast<int32_t>(floorf(right)),
+                bounds.y1 + y};
+            if (row.x1 <= row.x2)
+                lv_draw_rect(layer, &fill, &row);
+        }
+    }
+
+    static void environment_draw_roll(float roll, bool valid)
+    {
+        const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
+        char text[96];
+        environment.displayed_roll = roll;
+        if (valid)
+        {
+            const long displayed_degrees = lroundf(roll);
+            snprintf(text, sizeof(text), "NEIGUNG %ld°%s",
+                     displayed_degrees < 0 ? -displayed_degrees : displayed_degrees,
+                     displayed_degrees > 0 ? " STB" : (displayed_degrees < 0 ? " BB" : ""));
+        }
+        else
+            snprintf(text, sizeof(text), "NEIGUNG --°");
+        lv_label_set_text(environment.roll, text);
+        lv_obj_set_style_text_color(environment.roll, value_color, LV_PART_MAIN);
+        static const int counts[7] = {11, 5, 2, 3, 5, 4, 2};
+        static const lv_point_precise_t shape[7][11] = {
+            {{-88, -4}, {-82, 14}, {-66, 34}, {-44, 49}, {-20, 57}, {0, 60},
+             {20, 57}, {44, 49}, {66, 34}, {82, 14}, {88, -4}},
+            {{-88, -4}, {-58, -12}, {0, -16}, {58, -12}, {88, -4}},
+            {{0, -16}, {0, -145}},
+            {{-72, -8}, {0, -133}, {72, -8}},
+            {{-40, -14}, {-30, -38}, {30, -38}, {40, -14}, {-40, -14}},
+            {{-10, 58}, {-7, 84}, {7, 84}, {10, 58}},
+            {{-31, -91}, {31, -91}}};
+        // Bow view: starboard is on the viewer's left.
+        const float angle = valid ? -roll * 3.14159265f / 180.0f : 0.0f;
+        const float cosine = cosf(angle), sine = sinf(angle);
+        for (int i = 0; i < 7; ++i)
+        {
+            if (!valid)
+            {
+                lv_obj_add_flag(environment.ship[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            lv_obj_clear_flag(environment.ship[i], LV_OBJ_FLAG_HIDDEN);
+            for (int j = 0; j < counts[i]; ++j)
+            {
+                environment.points[i][j].x = 240 + lroundf(shape[i][j].x * cosine - shape[i][j].y * sine);
+                environment.points[i][j].y = 170 + lroundf(shape[i][j].x * sine + shape[i][j].y * cosine);
+            }
+            lv_line_set_points(environment.ship[i], environment.points[i], counts[i]);
+            lv_obj_set_style_line_color(environment.ship[i], value_color, LV_PART_MAIN);
+        }
+    }
+
+    static void environment_roll_animation(void *, int32_t value)
+    {
+        environment_draw_roll(value / 1000.0f, true);
+    }
+
+    static void environment_refresh()
+    {
+        if (environment.roll == nullptr)
+            return;
+        const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
+        const AppValue<float> *fields[2] = {&m.significant_wave_height_m, &m.wave_period_s};
+        const ValueUnit units[2] = {ValueUnit::Meters, ValueUnit::Seconds};
+        char text[96];
+        for (int i = 0; i < 2; ++i)
+        {
+            float value;
+            if (environment_value(*fields[i], units[i], value) &&
+                (i == 0 ? value >= 0.0f : value > 0.0f))
+                snprintf(text, sizeof(text), "%.1f %s", value, i == 1 ? "s" : "m");
+            else
+                snprintf(text, sizeof(text), "-- %s", i == 1 ? "s" : "m");
+            lv_label_set_text(environment.sea[i], text);
+            lv_obj_set_style_text_color(environment.sea[i], value_color, LV_PART_MAIN);
+        }
+
+        float roll = 0.0f;
+        const bool valid = environment_value(m.roll_degrees, ValueUnit::Degrees, roll) &&
+                           roll >= -180.0f && roll <= 180.0f;
+        lv_anim_del(&environment, environment_roll_animation);
+        const float difference = fabsf(roll - environment.displayed_roll);
+        if (!valid || !environment.roll_valid || difference > 1.0f)
+            environment_draw_roll(roll, valid);
+        else if (difference >= 0.15f)
+        {
+            // Display-only: settle small changes briefly; large changes remain immediate.
+            lv_anim_t animation;
+            lv_anim_init(&animation);
+            lv_anim_set_var(&animation, &environment);
+            lv_anim_set_values(&animation, lroundf(environment.displayed_roll * 1000.0f),
+                               lroundf(roll * 1000.0f));
+            lv_anim_set_time(&animation, 120);
+            lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
+            lv_anim_set_exec_cb(&animation, environment_roll_animation);
+            lv_anim_start(&animation);
+        }
+        environment.roll_valid = valid;
+
+        static bool cached = false;
+        static int64_t cached_date = -1;
+        static float latitude = 0.0f, longitude = 0.0f;
+        static SolarTimes solar;
+        const bool position_valid = m.position_valid && isfinite(m.latitude_degrees) &&
+                                    isfinite(m.longitude_degrees) &&
+                                    fabsf(m.latitude_degrees) <= 90.0f &&
+                                    fabsf(m.longitude_degrees) <= 180.0f;
+        if (m.utc_time_valid && position_valid)
+        {
+            const int64_t date = m.utc_timestamp_ms / 86400000ULL;
+            if (!cached || date != cached_date || fabsf(m.latitude_degrees - latitude) >= 0.01f ||
+                fabs(remainder(m.longitude_degrees - longitude, 360.0)) >= 0.01)
+            {
+                solar = calculate_solar_times(m.utc_timestamp_ms, m.latitude_degrees, m.longitude_degrees);
+                cached = true;
+                cached_date = date;
+                latitude = m.latitude_degrees;
+                longitude = m.longitude_degrees;
+            }
+        }
+        const int64_t sun_times[2] = {solar.sunrise_utc_ms, solar.sunset_utc_ms};
+        lv_obj_t *sun_labels[2] = {environment.sunrise, environment.sunset};
+        for (int i = 0; i < 2; ++i)
+        {
+            snprintf(text, sizeof(text), "--");
+            if (m.utc_time_valid && position_valid && solar.valid)
+            {
+                if (solar.polar_day || solar.polar_night)
+                    snprintf(text, sizeof(text), "%s", solar.polar_day ? "POLARTAG" : "POLARNACHT");
+                else
+                {
+                    const time_t seconds = static_cast<time_t>(sun_times[i] / 1000);
+                    struct tm utc = {};
+                    if (gmtime_r(&seconds, &utc) != nullptr)
+                        strftime(text, sizeof(text), "%H:%M UTC", &utc);
+                }
+            }
+            lv_label_set_text(sun_labels[i], text);
+        }
+        static uint64_t moon_minute = UINT64_MAX;
+        static MoonPhase moon;
+        if (m.utc_time_valid && m.utc_timestamp_ms / 60000ULL != moon_minute)
+        {
+            moon_minute = m.utc_timestamp_ms / 60000ULL;
+            moon = calculate_moon_phase(m.utc_timestamp_ms);
+        }
+        static const char *phase_names[8] = {
+            "NEUMOND", "ZUNEHMENDE SICHEL", "ERSTES VIERTEL", "ZUNEHMENDER MOND",
+            "VOLLMOND", "ABNEHMENDER MOND", "LETZTES VIERTEL", "ABNEHMENDE SICHEL"};
+        lv_label_set_text(environment.moon, m.utc_time_valid && moon.valid ?
+                          phase_names[static_cast<int>(moon.phase)] : "--");
+        const int phase = m.utc_time_valid && moon.valid ? static_cast<int>(moon.phase) : -1;
+        if (phase != environment.moon_phase)
+        {
+            environment.moon_phase = phase;
+            if (phase < 0)
+                lv_obj_add_flag(environment.moon_disc, LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_clear_flag(environment.moon_disc, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_invalidate(environment.moon_disc);
+        }
+    }
+
+    static void show_environment()
+    {
+        const char *names[2] = {"WELLENHÖHE", "WELLEN-\nPERIODE"};
+        for (int i = 0; i < 2; ++i)
+        {
+            lv_obj_t *panel = info_panel(24 + i * 164, 78, 156, 96, names[i], "--", &environment.sea[i]);
+            lv_obj_t *heading = lv_obj_get_child(panel, 0);
+            lv_obj_set_pos(heading, 6, 12);
+            lv_obj_set_width(heading, 144);
+            lv_obj_set_style_text_letter_space(heading, -1, LV_PART_MAIN);
+            lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+            if (i == 1)
+                lv_obj_set_y(heading, 4);
+        }
+
+        lv_obj_t *ship = lv_obj_create(mainc);
+        lv_obj_set_pos(ship, 24, 186);
+        lv_obj_set_size(ship, 484, 336);
+        style_panel(ship);
+        static const lv_point_precise_t water[2] = {{20, 190}, {460, 190}};
+        lv_obj_t *waterline = lv_line_create(ship);
+        lv_line_set_points(waterline, water, 2);
+        lv_obj_set_style_line_color(waterline, themed(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_line_width(waterline, 2, LV_PART_MAIN);
+        for (int i = 0; i < 7; ++i)
+        {
+            environment.ship[i] = lv_line_create(ship);
+            lv_obj_set_style_line_color(environment.ship[i], themed(COLOR_TEXT), LV_PART_MAIN);
+            lv_obj_set_style_line_width(environment.ship[i], i == 3 || i == 6 ? 2 : 4, LV_PART_MAIN);
+        }
+        environment.roll = mklabel(ship, "NEIGUNG --°", &lv_font_montserrat_24);
+        lv_obj_align(environment.roll, LV_ALIGN_BOTTOM_MID, 0, -16);
+
+        lv_obj_t *sky = lv_obj_create(mainc);
+        lv_obj_set_pos(sky, 520, 78);
+        lv_obj_set_size(sky, 336, 444);
+        style_panel(sky);
+        lv_obj_set_pos(mklabel(sky, "SONNENAUFGANG", &lv_font_montserrat_22, COLOR_MUTED), 16, 16);
+        environment.sunrise = mklabel(sky, "--", &lv_font_montserrat_32);
+        lv_obj_set_pos(environment.sunrise, 16, 48);
+        lv_obj_set_pos(mklabel(sky, "SONNENUNTERGANG", &lv_font_montserrat_22, COLOR_MUTED), 16, 112);
+        environment.sunset = mklabel(sky, "--", &lv_font_montserrat_32);
+        lv_obj_set_pos(environment.sunset, 16, 144);
+        lv_obj_set_pos(mklabel(sky, "MONDPHASE", &lv_font_montserrat_22, COLOR_MUTED), 16, 224);
+        environment.moon = mklabel(sky, "--", &lv_font_montserrat_22);
+        lv_obj_set_width(environment.moon, 304);
+        lv_label_set_long_mode(environment.moon, LV_LABEL_LONG_WRAP);
+        lv_obj_set_pos(environment.moon, 16, 260);
+        environment.moon_disc = lv_obj_create(sky);
+        lv_obj_remove_style_all(environment.moon_disc);
+        lv_obj_set_pos(environment.moon_disc, 112, 316);
+        lv_obj_set_size(environment.moon_disc, 112, 112);
+        lv_obj_set_style_radius(environment.moon_disc, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(environment.moon_disc, themed(COLOR_BG), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(environment.moon_disc, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(environment.moon_disc, themed(COLOR_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_border_width(environment.moon_disc, 1, LV_PART_MAIN);
+        lv_obj_clear_flag(environment.moon_disc, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(environment.moon_disc, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(environment.moon_disc, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(environment.moon_disc, environment_moon_draw, LV_EVENT_DRAW_MAIN, nullptr);
+        environment_refresh();
+    }
+
+    static void show_weather(int selected = 0);
+
+    static void environment_tab(lv_event_t *event)
+    {
+        const int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        show_weather(selected);
+    }
+
+    static void show_weather(int selected)
     {
         clear_page(false);
-        page_title("WETTER");
+        lv_obj_t *tabs[2] = {
+            mkbutton(mainc, "UMGEBUNG", 24, 8, 190, 54, environment_tab, 0),
+            mkbutton(mainc, "WETTER", 226, 8, 190, 54, environment_tab, 1)};
+        for (int i = 0; i < 2; ++i)
+            lv_obj_set_style_bg_color(tabs[i],
+                                      themed(i == selected ? COLOR_ACTIVE : COLOR_PANEL),
+                                      LV_PART_MAIN);
+        if (selected == 0)
+        {
+            show_environment();
+            return;
+        }
         auto tile = [](int x, int w, int h) {
             lv_obj_t *p = lv_obj_create(mainc);
             lv_obj_set_pos(p, x, 70);
@@ -1204,6 +1593,19 @@ static double motor_hours_value();
 
     static float graph_value(int series)
     {
+        if (series == 4)
+        {
+            float wave;
+            return environment_value(m.significant_wave_height_m, ValueUnit::Meters, wave) &&
+                   wave >= 0.0f && wave <= 3276.7f ? wave : NAN;
+        }
+        if (!simulation_enabled())
+        {
+            static const uint8_t bits[4] = {
+                METEO_VALID_PRESSURE, METEO_VALID_TWS, METEO_VALID_TWA, METEO_VALID_TEMPERATURE};
+            if (!(m.meteo_valid & bits[series]))
+                return NAN;
+        }
         if (series == 0)
             return m.pressure;
         if (series == 1)
@@ -1215,7 +1617,7 @@ static double motor_hours_value();
 
     static void update_graph_tab_selection()
     {
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
         {
             if (graphTabs[i] != nullptr)
                 lv_obj_set_style_bg_color(graphTabs[i], themed(i == graphSel ? COLOR_ACTIVE : COLOR_PANEL),
@@ -1337,10 +1739,10 @@ static double motor_hours_value();
     {
         if (graphChart == nullptr || graphSeries == nullptr || graphSeries2 == nullptr)
             return;
-        static const char *names[4] = {"BAROMETER", "TWS", "TWA", "AUSSENTEMP."};
-        static const char *units[4] = {"hPa", "kn", "\xC2\xB0", "\xC2\xB0""C"};
+        static const char *names[5] = {"BAROMETER", "TWS", "TWA", "AUSSENTEMP.", "WELLE"};
+        static const char *units[5] = {"hPa", "kn", "\xC2\xB0", "\xC2\xB0""C", "m"};
         const int s = graphSel;
-        const lv_color_t value_color = themed(m.synthetic_data ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
 
         lv_obj_set_style_bg_color(graphChart, themed(COLOR_BG), LV_PART_MAIN);
         lv_obj_set_style_border_color(graphChart, themed(COLOR_BORDER), LV_PART_MAIN);
@@ -1349,8 +1751,8 @@ static double motor_hours_value();
 
         // Snapshot taken under the history lock; scaling, reduction and drawing happen outside it.
         static const uint16_t period_min[4] = {60, 180, 720, 1440};
-        static const MeteoField fields[4] = {MeteoField::Pressure, MeteoField::Tws, MeteoField::Twa,
-                                              MeteoField::Temperature};
+        static const MeteoField fields[5] = {MeteoField::Pressure, MeteoField::Tws, MeteoField::Twa,
+                                              MeteoField::Temperature, MeteoField::Wave};
         const uint16_t n = period_min[graphRangeSel];
         const bool gust_on = s == 1;
         if (gust_on ? !meteo_history_snapshot2(MeteoField::Tws, graphSnap, MeteoField::Gust, graphSnap2, n)
@@ -1451,18 +1853,20 @@ static double motor_hours_value();
             for (int i = 0;; ++i)
             {
                 step = s == 0 ? 5 * (i + 1) : (s == 3 ? temp_steps[i < 3 ? i : 3] : tws_steps[i < 3 ? i : 3]);
+                if (s == 4)
+                    step = i < 4 ? temp_steps[i] : 10 * (i - 2);
                 ymin = s == 1 ? 0 : static_cast<int>(floorf(l / step)) * step;
                 ymax = static_cast<int>(ceilf(h / step)) * step;
                 if (ymax == ymin)
                     ymax = ymin + step;
-                if (s == 3 && ymax - ymin < 2 * step)
+                if ((s == 3 || s == 4) && ymax - ymin < 2 * step)
                     ymax = ymin + 2 * step;
                 const int n = (ymax - ymin) / step;
                 if (n <= 5 || (s == 1 && n <= 6) || (step >= 10 && n <= 7))
                     break;
             }
             // A single interval would leave only top and bottom lines: add labelled intermediate lines.
-            grid = (ymax - ymin) == step && s != 3 ? step / 5 : step;
+            grid = (ymax - ymin) == step && s != 3 && s != 4 ? step / 5 : step;
         }
         graphNy = (ymax - ymin) / grid + 1;
         lv_chart_set_div_line_count(graphChart, graphNy, graphNx);
@@ -1495,7 +1899,9 @@ static double motor_hours_value();
             const lv_font_t *f = with_latin(&lv_font_montserrat_24);
             snprintf(text, sizeof(text), isnan(cur) ? "TWS: -- kn" : "TWS: %.1f kn", cur);
             int16_t g = METEO_SNAPSHOT_INVALID;
-            if (!meteo_history_gust_pending(g))
+            if (!simulation_enabled() && !(m.meteo_valid & METEO_VALID_GUST))
+                g = METEO_SNAPSHOT_INVALID;
+            else if (!meteo_history_gust_pending(g))
                 for (int i = n - 1; i >= n - 10; --i)
                     if (graphSnap2[i] != METEO_SNAPSHOT_INVALID)
                     {
@@ -1523,7 +1929,7 @@ static double motor_hours_value();
         lv_obj_align(graphValueL, LV_ALIGN_TOP_RIGHT, -16, 6);
         lv_obj_align_to(graphGustL, graphValueL, LV_ALIGN_OUT_LEFT_MID, -28, 0);
 
-        static const char *ytitles[4] = {"DRUCK [hPa]", "TWS [kn]", "TWA [\xC2\xB0]", "AUSSENTEMP. [\xC2\xB0""C]"};
+        static const char *ytitles[5] = {"DRUCK [hPa]", "TWS [kn]", "TWA [\xC2\xB0]", "AUSSENTEMP. [\xC2\xB0""C]", "WELLE [m]"};
         lv_label_set_text(graphYTitleL, ytitles[s]);
         graph_place_labels();
         update_graph_tab_selection();
@@ -1593,6 +1999,7 @@ static double motor_hours_value();
         graphTabs[1] = mkbutton(mainc, "TWS", 184, 12, 152, 54, graph_tab, 1);
         graphTabs[2] = mkbutton(mainc, "TWA", 344, 12, 152, 54, graph_tab, 2);
         graphTabs[3] = mkbutton(mainc, "AUSSENTEMP.", 504, 12, 152, 54, graph_tab, 3);
+        graphTabs[4] = mkbutton(mainc, "WELLE", 664, 12, 152, 54, graph_tab, 4);
         graphBody = lv_obj_create(mainc);
         lv_obj_set_pos(graphBody, 24, 86);
         style_panel(graphBody);
@@ -1651,14 +2058,61 @@ static double motor_hours_value();
         graph_refresh();
     }
 
+    static const char *alarm_text(int i);
+    static int alarmTabSelected = 0;
+    static lv_obj_t *alarmTabs[2] = {nullptr, nullptr};
+
+    static void update_alarm_tab_selection()
+    {
+        for (int i = 0; i < 2; ++i)
+            lv_obj_set_style_bg_color(alarmTabs[i],
+                                      themed(i == alarmTabSelected ? COLOR_ACTIVE : COLOR_PANEL),
+                                      LV_PART_MAIN);
+    }
+
+    // Active alarm list from Model.active / Model.muted; unknown status is never shown as "no alarms".
+    static void alarm_active_fill()
+    {
+        if (alarmBody == nullptr)
+            return;
+        lv_obj_clean(alarmBody);
+        if (!m.alarm_status_valid || !m.active)
+        {
+            lv_obj_t *txt = mklabel(alarmBody,
+                                    m.alarm_status_valid ? "KEINE AKTIVEN ALARME" : "ALARMSTATUS NICHT VERFÜGBAR",
+                                    &lv_font_montserrat_24,
+                                    m.alarm_status_valid ? COLOR_TEXT : COLOR_MUTED);
+            lv_obj_center(txt);
+            return;
+        }
+        int row = 0;
+        for (int i = 0; i < 5; ++i)
+        {
+            if (!(m.active & (1 << i)))
+                continue;
+            const bool acknowledged = m.muted & (1 << i);
+            lv_obj_t *name = mklabel(alarmBody, alarm_text(i), &lv_font_montserrat_24,
+                                     acknowledged ? COLOR_MUTED : COLOR_TEXT);
+            lv_obj_set_pos(name, 24, 24 + row * 64);
+            lv_obj_t *state = mklabel(alarmBody, acknowledged ? "QUITTIERT" : "AKTIV", &lv_font_montserrat_24,
+                                      acknowledged ? COLOR_MUTED : COLOR_TEXT);
+            lv_obj_set_pos(state, 640, 24 + row * 64);
+            ++row;
+        }
+    }
+
     static void alarm_tab(lv_event_t *event)
     {
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        alarmTabSelected = selected;
+        update_alarm_tab_selection();
+        if (selected == 0)
+        {
+            alarm_active_fill();
+            return;
+        }
         lv_obj_clean(alarmBody);
-        lv_obj_t *txt = mklabel(alarmBody,
-                               selected == 0 ? "KEINE AKTIVEN ALARME" : "ALARMEINTRÄGE: --",
-                               &lv_font_montserrat_24,
-                               selected == 0 ? COLOR_TEXT : COLOR_MUTED);
+        lv_obj_t *txt = mklabel(alarmBody, "ALARMEINTRÄGE: --", &lv_font_montserrat_24, COLOR_MUTED);
         lv_obj_center(txt);
     }
 
@@ -1666,14 +2120,15 @@ static double motor_hours_value();
     {
         clear_page(false);
         page_title("ALARME");
-        mkbutton(mainc, "AKTIVE ALARME", 24, 64, 250, 54, alarm_tab, 0);
-        mkbutton(mainc, "HISTORIE", 286, 64, 190, 54, alarm_tab, 1);
+        alarmTabs[0] = mkbutton(mainc, "AKTIVE ALARME", 24, 64, 250, 54, alarm_tab, 0);
+        alarmTabs[1] = mkbutton(mainc, "HISTORIE", 286, 64, 190, 54, alarm_tab, 1);
         alarmBody = lv_obj_create(mainc);
         lv_obj_set_pos(alarmBody, 24, 138);
         lv_obj_set_size(alarmBody, 832, 380);
         style_panel(alarmBody);
-        lv_obj_t *txt = mklabel(alarmBody, "KEINE AKTIVEN ALARME", &lv_font_montserrat_24);
-        lv_obj_center(txt);
+        alarmTabSelected = 0;
+        update_alarm_tab_selection();
+        alarm_active_fill();
     }
 
     static lv_obj_t *settingsTabs[3] = {nullptr, nullptr, nullptr};
@@ -1711,15 +2166,13 @@ static double motor_hours_value();
         update_backlight_mode_selection();
     }
 
-    static lv_obj_t *themeButtons[2] = {nullptr, nullptr};
-
     static void update_theme_selection()
     {
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
         {
             if (themeButtons[i] != nullptr)
                 lv_obj_set_style_bg_color(themeButtons[i],
-                                          themed((i == 1) == night_theme ? COLOR_ACTIVE : COLOR_PANEL),
+                                          themed(i == static_cast<int>(display_mode) ? COLOR_ACTIVE : COLOR_PANEL),
                                           LV_PART_MAIN);
         }
     }
@@ -1772,10 +2225,74 @@ static double motor_hours_value();
         update_theme_selection();
     }
 
+    static void update_auto_theme(bool force = false)
+    {
+        if (display_mode != DisplayMode::Auto)
+            return;
+        static bool checked = false;
+        static uint32_t last_check_ms = 0;
+        const uint32_t now = millis();
+        if (!force && checked && now - last_check_ms < 1000U)
+            return;
+        checked = true;
+        last_check_ms = now;
+        if (!m.position_valid || !m.utc_time_valid ||
+            !isfinite(m.latitude_degrees) || !isfinite(m.longitude_degrees) ||
+            m.latitude_degrees < -90.0f || m.latitude_degrees > 90.0f ||
+            m.longitude_degrees < -180.0f || m.longitude_degrees > 180.0f ||
+            m.utc_timestamp_ms > 253402300799999ULL)
+            return;
+
+        constexpr int64_t day_ms = 86400000;
+        constexpr int64_t margin_ms = 30 * 60000;
+        const int64_t utc = static_cast<int64_t>(m.utc_timestamp_ms);
+        const int64_t date = utc / day_ms;
+        static int64_t cached_date = -1;
+        static double cached_latitude = 0.0, cached_longitude = 0.0;
+        static SolarTimes times[3];
+        const double longitude_delta = fabs(remainder(m.longitude_degrees - cached_longitude, 360.0));
+        if (date != cached_date || fabs(m.latitude_degrees - cached_latitude) >= 0.01 ||
+            longitude_delta >= 0.01)
+        {
+            cached_date = date;
+            cached_latitude = m.latitude_degrees;
+            cached_longitude = m.longitude_degrees;
+            // Adjacent solar days cover UTC-midnight crossings, including the date line.
+            for (int i = 0; i < 3; ++i)
+            {
+                const int64_t midnight = (date + i - 1) * day_ms;
+                times[i] = midnight < 0 ? SolarTimes{} :
+                    calculate_solar_times(static_cast<uint64_t>(midnight), cached_latitude, cached_longitude);
+            }
+        }
+        const int64_t solar_date = static_cast<int64_t>(floor(
+            (static_cast<double>(utc) + cached_longitude * 240000.0) / day_ms));
+        const SolarTimes &today = times[static_cast<int>(solar_date - date + 1)];
+        if (!today.valid)
+            return;
+        bool day = today.polar_day;
+        if (!today.polar_day && !today.polar_night)
+        {
+            for (const SolarTimes &time : times)
+            {
+                if (time.valid && !time.polar_day && !time.polar_night &&
+                    utc >= time.sunrise_utc_ms - margin_ms && utc < time.sunset_utc_ms + margin_ms)
+                    day = true;
+            }
+        }
+        if (night_theme != !day)
+            apply_theme(!day);
+    }
+
     static void theme_select_cb(lv_event_t *event)
     {
         const int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
-        apply_theme(selected == 1);
+        display_mode = static_cast<DisplayMode>(selected);
+        if (display_mode == DisplayMode::Auto)
+            update_auto_theme(true);
+        else
+            apply_theme(display_mode == DisplayMode::Night);
+        update_theme_selection();
     }
 
     // TEMPORARY DIAGNOSTIC: PWM direction test, no NVS, no persistence.
@@ -1838,7 +2355,7 @@ static double motor_hours_value();
         lv_obj_set_pos(heading, 24, 214);
         themeButtons[0] = mkbutton(settingsBody, "TAG", 24, 244, 154, 54, theme_select_cb, 0);
         themeButtons[1] = mkbutton(settingsBody, "NACHT", 195, 244, 154, 54, theme_select_cb, 1);
-        mkbutton(settingsBody, "AUTO", 366, 244, 154, 54, nullptr);
+        themeButtons[2] = mkbutton(settingsBody, "AUTO", 366, 244, 154, 54, theme_select_cb, 2);
         update_theme_selection();
         update_backlight_mode_selection();
     }
@@ -1904,12 +2421,12 @@ static double motor_hours_value();
         lv_label_set_text(motorValueL, text);
     }
 
-    // Counts real elapsed time while RPM > 0; invalid RPM arrives as 0 and does not count.
+    // Counts real elapsed time only while valid RPM > 0.
     static void motor_update()
     {
         motor_load();
         const uint32_t now = millis();
-        const bool running = m.rpm > 0.0f;
+        const bool running = isfinite(m.rpm) && m.rpm > 0.0f;
         if (motorWasRunning && !running && motorUnsaved > 0.0)
             motor_save();
         motorWasRunning = running;
@@ -2209,6 +2726,307 @@ static double motor_hours_value();
         rpmDlgTa = nullptr;
         rpm_page();
     }
+    // Water tank four-point calibration: UI and sensor-independent curve logic only.
+    // Session data and the accepted data set live in RAM only (no persistence, no HALMET link yet).
+    // wt_read_raw() is the single connection point for the future real raw sensor value.
+    static int wtCap = 150;
+    static int wtStep = 0; // 0..3 = point being captured, 4 = summary
+    static float wtRaw[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    static const char *wtMsg = nullptr;
+    static bool wtMsgOk = false;
+    static lv_obj_t *wtDlg = nullptr;
+    static lv_obj_t *wtDlgTa = nullptr;
+    struct WtCal
+    {
+        bool valid;
+        int cap;
+        float raw[4];
+    };
+    static WtCal wtCal = {false, 0, {0.0f, 0.0f, 0.0f, 0.0f}};
+
+    static bool wt_read_raw(float &raw)
+    {
+        (void)raw;
+        return false; // no real raw fresh-water sensor value exists yet
+    }
+
+    static int wt_target(int i, int cap)
+    {
+        const int t[4] = {cap, cap - 40, cap - 80, 0};
+        return t[i];
+    }
+
+    static bool wt_plausible(const float *r)
+    {
+        const bool up = r[1] > r[0];
+        for (int i = 0; i < 3; ++i)
+        {
+            if (r[i + 1] == r[i] || (r[i + 1] > r[i]) != up)
+                return false;
+        }
+        return true;
+    }
+
+    // Piecewise linear, works for rising and falling raw values, clamped to 0..capacity, no extrapolation.
+    [[maybe_unused]] static bool wt_liters_from_raw(float raw, float &liters)
+    {
+        if (!wtCal.valid)
+            return false;
+        const float *r = wtCal.raw;
+        const bool up = r[3] > r[0];
+        if (up ? raw <= r[0] : raw >= r[0])
+        {
+            liters = static_cast<float>(wtCal.cap);
+            return true;
+        }
+        if (up ? raw >= r[3] : raw <= r[3])
+        {
+            liters = 0.0f;
+            return true;
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            const float lo = r[i] < r[i + 1] ? r[i] : r[i + 1];
+            const float hi = r[i] < r[i + 1] ? r[i + 1] : r[i];
+            if (raw >= lo && raw <= hi)
+            {
+                const float t = (raw - r[i]) / (r[i + 1] - r[i]);
+                const float l0 = static_cast<float>(wt_target(i, wtCal.cap));
+                const float l1 = static_cast<float>(wt_target(i + 1, wtCal.cap));
+                liters = l0 + (l1 - l0) * t;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[maybe_unused]] static bool wt_percent_from_raw(float raw, float &percent)
+    {
+        float liters = 0.0f;
+        if (!wt_liters_from_raw(raw, liters) || wtCal.cap <= 0)
+            return false;
+        percent = liters * 100.0f / static_cast<float>(wtCal.cap);
+        if (percent < 0.0f)
+            percent = 0.0f;
+        if (percent > 100.0f)
+            percent = 100.0f;
+        return true;
+    }
+
+    static void wt_page();
+
+    static void wt_rebuild()
+    {
+        wtDlg = nullptr;
+        wtDlgTa = nullptr;
+        lv_obj_clean(settingsBody);
+        wt_page();
+    }
+
+    static void wt_dlg_close()
+    {
+        if (wtDlg != nullptr && lv_obj_is_valid(wtDlg))
+            lv_obj_delete(wtDlg);
+        wtDlg = nullptr;
+        wtDlgTa = nullptr;
+    }
+
+    static void wt_dlg_cancel_cb(lv_event_t *)
+    {
+        wt_dlg_close();
+    }
+
+    static void wt_dlg_ok_cb(lv_event_t *)
+    {
+        if (wtDlgTa != nullptr)
+        {
+            const long v = strtol(lv_textarea_get_text(wtDlgTa), nullptr, 10);
+            if (v >= 1 && v <= 9999)
+            {
+                wtCap = static_cast<int>(v);
+                wtStep = 0;
+                wtMsg = nullptr;
+            }
+        }
+        wt_dlg_close();
+        wt_rebuild();
+    }
+
+    // Modal integer entry for the water tank capacity (same keyboard principle as the RPM dialog).
+    static void wt_cap_cb(lv_event_t *)
+    {
+        wt_dlg_close();
+        wtDlg = lv_obj_create(settingsBody);
+        lv_obj_set_pos(wtDlg, 0, 0);
+        lv_obj_set_size(wtDlg, 808, 352);
+        style_panel(wtDlg);
+        lv_obj_set_style_border_color(wtDlg, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_border_width(wtDlg, 2, LV_PART_MAIN);
+        lv_obj_clear_flag(wtDlg, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_set_pos(mklabel(wtDlg, "TANKKAPAZITÄT (LITER)", &lv_font_montserrat_22, COLOR_MUTED), 16, 14);
+        wtDlgTa = lv_textarea_create(wtDlg);
+        lv_obj_set_pos(wtDlgTa, 16, 48);
+        lv_obj_set_size(wtDlgTa, 330, 56);
+        lv_textarea_set_one_line(wtDlgTa, true);
+        lv_textarea_set_accepted_chars(wtDlgTa, "0123456789");
+        lv_textarea_set_max_length(wtDlgTa, 4);
+        lv_obj_set_style_radius(wtDlgTa, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(wtDlgTa, themed(COLOR_BG), LV_PART_MAIN);
+        lv_obj_set_style_text_color(wtDlgTa, themed(COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_text_font(wtDlgTa, &lv_font_montserrat_32, LV_PART_MAIN);
+        lv_obj_set_style_border_color(wtDlgTa, themed(COLOR_BORDER), LV_PART_MAIN);
+        char text[16];
+        snprintf(text, sizeof(text), "%d", wtCap);
+        lv_textarea_set_text(wtDlgTa, text);
+
+        mkbutton(wtDlg, "OK", 380, 48, 190, 56, wt_dlg_ok_cb);
+        mkbutton(wtDlg, "ABBRECHEN", 586, 48, 206, 56, wt_dlg_cancel_cb);
+
+        lv_obj_t *kb = lv_keyboard_create(wtDlg);
+        lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
+        lv_keyboard_set_textarea(kb, wtDlgTa);
+        lv_obj_align(kb, LV_ALIGN_TOP_LEFT, 16, 118);
+        lv_obj_set_size(kb, 776, 222);
+        lv_obj_set_style_radius(kb, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(kb, themed(COLOR_PANEL), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(kb, themed(COLOR_ACTIVE), LV_PART_ITEMS);
+        lv_obj_set_style_text_color(kb, themed(COLOR_TEXT), LV_PART_ITEMS);
+        lv_obj_set_style_text_font(kb, &lv_font_montserrat_28, LV_PART_ITEMS);
+        lv_obj_set_style_radius(kb, 0, LV_PART_ITEMS);
+        lv_obj_add_event_cb(kb, wt_dlg_ok_cb, LV_EVENT_READY, nullptr);
+        lv_obj_add_event_cb(kb, wt_dlg_cancel_cb, LV_EVENT_CANCEL, nullptr);
+    }
+
+    static void wt_capture_cb(lv_event_t *)
+    {
+        if (wtStep > 3 || wtCap < 80)
+            return;
+        float raw = 0.0f;
+        if (!wt_read_raw(raw))
+        {
+            wtMsg = "KEIN SENSORWERT";
+            wtMsgOk = false;
+        }
+        else
+        {
+            wtRaw[wtStep] = raw;
+            ++wtStep;
+            wtMsg = nullptr;
+        }
+        wt_rebuild();
+    }
+
+    static void wt_repeat_cb(lv_event_t *)
+    {
+        if (wtStep > 0)
+            --wtStep;
+        wtMsg = nullptr;
+        wt_rebuild();
+    }
+
+    static void wt_save_cb(lv_event_t *)
+    {
+        if (wtStep == 4 && wt_plausible(wtRaw))
+        {
+            wtCal.valid = true;
+            wtCal.cap = wtCap;
+            for (int i = 0; i < 4; ++i)
+                wtCal.raw[i] = wtRaw[i];
+            wtMsg = "ÜBERNOMMEN (NICHT PERSISTENT)";
+            wtMsgOk = true;
+        }
+        else
+        {
+            wtMsg = "UNPLAUSIBEL";
+            wtMsgOk = false;
+        }
+        wt_rebuild();
+    }
+
+    static void wt_back_cb(lv_event_t *event)
+    {
+        wtStep = 0;
+        wtMsg = nullptr;
+        wtDlg = nullptr;
+        wtDlgTa = nullptr;
+        service_back_cb(event);
+    }
+
+    static void wt_page()
+    {
+        static const char *names[4] = {"VOLL", "- 40 l", "- 80 l", "LEER"};
+        static const char *captureText[4] = {"VOLL", "ENTNOMMEN", "ENTNOMMEN", "LEER"};
+        static const char *instruction[4] = {
+            "Fülle den Wassertank vollständig. Bestätige anschließend VOLL.",
+            "Entnimm exakt 40 Liter. Bestätige anschließend.",
+            "Entnimm weitere exakt 40 Liter. Bestätige anschließend.",
+            "Leere den Wassertank vollständig. Bestätige anschließend LEER."};
+        char text[96];
+        const bool capOk = wtCap >= 80;
+        const bool plausible = wtStep == 4 && wt_plausible(wtRaw);
+
+        lv_obj_set_pos(mklabel(settingsBody, "WASSERTANK", &lv_font_montserrat_22, COLOR_MUTED), 24, 6);
+        snprintf(text, sizeof(text), "Tankkapazität: %d l", wtCap);
+        mkbutton(settingsBody, text, 24, 36, 380, 54, wt_cap_cb);
+
+        for (int i = 0; i < 4; ++i)
+        {
+            const char *mark = wtStep == i ? "> " : "   ";
+            if (i < wtStep)
+                snprintf(text, sizeof(text), "%s%d  %s   %d l   Rohwert %.2f", mark, i + 1, names[i],
+                         wt_target(i, wtCap), wtRaw[i]);
+            else
+                snprintf(text, sizeof(text), "%s%d  %s   %d l   ---", mark, i + 1, names[i],
+                         wt_target(i, wtCap));
+            lv_obj_set_pos(mklabel(settingsBody, text, &lv_font_montserrat_22,
+                                   i <= wtStep ? COLOR_TEXT : COLOR_MUTED),
+                           24, 100 + i * 30);
+        }
+
+        lv_obj_t *info;
+        if (!capOk)
+        {
+            info = mklabel(settingsBody, "KAPAZITÄT MINDESTENS 80 L", &lv_font_montserrat_22);
+            lv_obj_set_style_text_color(info, lv_color_hex(0xFF5252), LV_PART_MAIN);
+        }
+        else if (wtStep < 4)
+            info = mklabel(settingsBody, instruction[wtStep], &lv_font_montserrat_22);
+        else if (plausible)
+            info = mklabel(settingsBody, "Plausibilität: OK - bereit zum Speichern", &lv_font_montserrat_22);
+        else
+        {
+            info = mklabel(settingsBody, "Plausibilität: FEHLER - Rohwerte nicht streng monoton",
+                           &lv_font_montserrat_22);
+            lv_obj_set_style_text_color(info, lv_color_hex(0xFF5252), LV_PART_MAIN);
+        }
+        lv_obj_set_pos(info, 24, 228);
+
+        if (wtMsg != nullptr)
+        {
+            lv_obj_t *status = mklabel(settingsBody, wtMsg, &lv_font_montserrat_22);
+            lv_obj_set_style_text_color(status, lv_color_hex(wtMsgOk ? 0x4CAF50 : 0xFF5252), LV_PART_MAIN);
+            lv_obj_set_pos(status, 24, 262);
+        }
+
+        if (capOk && wtStep < 4)
+            mkbutton(settingsBody, captureText[wtStep], 24, 300, 300, 54, wt_capture_cb);
+        else if (capOk && plausible)
+            mkbutton(settingsBody, "KALIBRIERUNG SPEICHERN", 24, 300, 300, 54, wt_save_cb);
+        if (wtStep > 0)
+            mkbutton(settingsBody, "PUNKT WIEDERHOLEN", 340, 300, 220, 54, wt_repeat_cb);
+        mkbutton(settingsBody, wtStep > 0 ? "ABBRECHEN" : "ZURÜCK", 576, 300, 220, 54, wt_back_cb);
+    }
+
+    static void wt_open()
+    {
+        wtStep = 0;
+        wtMsg = nullptr;
+        wtDlg = nullptr;
+        wtDlgTa = nullptr;
+        wt_page();
+    }
+
     static void service_open_cb(lv_event_t *event)
     {
         static const char *titles[4] = {"DIESELTANK", "WASSERTANK", "DREHZAHL", "MOTORSTUNDEN"};
@@ -2222,6 +3040,11 @@ static double motor_hours_value();
         if (i == 2)
         {
             rpm_open();
+            return;
+        }
+        if (i == 1)
+        {
+            wt_open();
             return;
         }
         lv_obj_set_pos(mklabel(settingsBody, titles[i], &lv_font_montserrat_22, COLOR_MUTED), 24, 10);
@@ -2247,6 +3070,7 @@ static double motor_hours_value();
             backlightModeButtons[i] = nullptr;
         themeButtons[0] = nullptr;
         themeButtons[1] = nullptr;
+        themeButtons[2] = nullptr;
         if (selected == 0)
         {
             build_display_tab();
@@ -2278,6 +3102,7 @@ static double motor_hours_value();
             backlightModeButtons[i] = nullptr;
         themeButtons[0] = nullptr;
         themeButtons[1] = nullptr;
+        themeButtons[2] = nullptr;
         build_display_tab();
     }
 
@@ -2347,6 +3172,8 @@ static double motor_hours_value();
         lv_obj_set_pos(n2kStatusL, 222, 19);
         testDataL = mklabel(top, "TESTDATEN", &lv_font_montserrat_18, COLOR_TEST_DATA);
         lv_obj_set_pos(testDataL, 330, 19);
+        if (!simulation_enabled())
+            lv_obj_add_flag(testDataL, LV_OBJ_FLAG_HIDDEN);
 
         halmetStatusRing = lv_obj_create(top);
         lv_obj_set_pos(halmetStatusRing, 280, 16);
@@ -2377,7 +3204,7 @@ static double motor_hours_value();
         lv_obj_set_pos(utcTimeL, 742, 19);
         localTimePrefixL = mklabel(top, "Local Time", &lv_font_montserrat_18, COLOR_MUTED);
         lv_obj_set_pos(localTimePrefixL, 846, 19);
-        localTimeL = mklabel(top, "--:--", &lv_font_montserrat_24, COLOR_MUTED);
+        localTimeL = mklabel(top, "--:--", &lv_font_montserrat_18, COLOR_MUTED);
         lv_obj_align(localTimeL, LV_ALIGN_RIGHT_MID, -18, 0);
 
         update_status_indicators();
@@ -2392,7 +3219,7 @@ static double motor_hours_value();
         style_panel(menu);
 
         const char *names[NAV_ITEMS] = {
-            "HOME", "MOTOR", "TANKS", "WETTER", "GRAPHEN", "ALARME", "SETUP"};
+            "HOME", "MOTOR", "TANKS", "UMGEBUNG", "GRAPHEN", "ALARME", "SETUP"};
         const int pages[NAV_ITEMS] = {
             PAGE_HOME, PAGE_MOTOR, PAGE_TANKS, PAGE_WEATHER,
             PAGE_GRAPHS, PAGE_ALARMS, PAGE_SETUP};
@@ -2488,16 +3315,38 @@ static double motor_hours_value();
 
     static void alarm_refresh()
     {
-        if (!m.active)
+        const bool valid = m.alarm_status_valid;
+        const uint8_t active = valid ? m.active : 0;
+        const uint8_t unacknowledged = active & static_cast<uint8_t>(~m.muted);
+        backlight_alarm(unacknowledged != 0);
+
+        // Rebuild overlay and active list only on state change so touches are not destroyed every second.
+        static bool known = false;
+        static bool last_valid = false;
+        static uint8_t last_active = 0, last_muted = 0;
+        if (known && valid == last_valid && active == last_active && m.muted == last_muted)
+            return;
+        known = true;
+        last_valid = valid;
+        last_active = active;
+        last_muted = m.muted;
+
+        if (alarmBody != nullptr && alarmTabSelected == 0)
+            alarm_active_fill();
+
+        if (!active)
         {
             lv_obj_add_flag(alarmc, LV_OBJ_FLAG_HIDDEN);
-            backlight_alarm(false);
             return;
         }
 
         int front = 0;
-        while (front < 5 && !(m.active & (1 << front)))
+        while (front < 5 && !(active & (1 << front)))
             ++front;
+        int more = 0;
+        for (int i = front + 1; i < 5; ++i)
+            if (active & (1 << i))
+                ++more;
 
         lv_obj_clear_flag(alarmc, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clean(alarmc);
@@ -2506,9 +3355,15 @@ static double motor_hours_value();
         lv_obj_t *txt = mklabel(alarmc, alarm_text(front), &lv_font_montserrat_48);
         lv_obj_set_style_text_align(txt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(txt);
+        if (more > 0)
+        {
+            char more_text[32];
+            snprintf(more_text, sizeof(more_text), more == 1 ? "+1 WEITERER ALARM" : "+%d WEITERE ALARME", more);
+            lv_obj_t *extra = mklabel(alarmc, more_text, &lv_font_montserrat_32);
+            lv_obj_align(extra, LV_ALIGN_CENTER, 0, 80);
+        }
         mkbutton(alarmc, "HORN QUITTIEREN", 260, 420, 504, 100, ack);
         theme_locked_day = false;
-        backlight_alarm(true);
     }
 
     void ui_init()
@@ -2548,10 +3403,13 @@ static double motor_hours_value();
         weather_refresh();
 
         alarm_refresh();
+        environment_refresh();
     }
 
     void ui_tick()
     {
         backlight_tick();
+        update_home_gps();
+        update_auto_theme();
     }
 }

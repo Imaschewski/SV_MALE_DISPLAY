@@ -7,7 +7,7 @@ enum class BacklightMode:uint8_t{Off,On,Auto};
 enum class ThemeMode:uint8_t{Auto,Day,Night};
 enum class ValueValidity:uint8_t{Unknown,Valid,Invalid,Stale,Unavailable};
 enum class ValueSource:uint8_t{Unknown,Synthetic,UartApplication};
-enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius};
+enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius,Seconds};
 struct ValueMetadata{
 	ValueUnit unit;
 	ValueValidity validity;
@@ -33,6 +33,20 @@ private:
 struct TimeOfDay{uint8_t hours;uint8_t minutes;};
 struct GeoPosition{float latitude_degrees;float longitude_degrees;};
 struct AppModel{
+	uint64_t utc_timestamp_ms=0;
+	bool utc_time_valid=false;
+	uint32_t utc_received_ms=0;
+	bool n2k_status_active=false;
+	bool n2k_status_valid=false;
+	uint32_t n2k_status_received_ms=0;
+	bool halmet_status_valid=false;
+	uint32_t halmet_status_received_ms=0;
+	uint32_t alarm_active_mask=0;
+	uint32_t alarm_acknowledged_mask=0;
+	bool alarm_status_valid=false;
+	uint32_t alarm_status_received_ms=0;
+	int16_t local_utc_offset_minutes=0;
+	bool local_utc_offset_valid=false;
 	AppValue<TimeOfDay> time;
 	AppValue<GeoPosition> position;
 	AppValue<float> sog_knots;
@@ -51,6 +65,18 @@ struct AppModel{
 	AppValue<float> pressure_hectopascals;
 	AppValue<float> outside_temperature_celsius;
 	AppValue<float> humidity_percent;
+	AppValue<float> significant_wave_height_m;
+	AppValue<float> wave_period_s;
+	AppValue<float> heave_m;
+	AppValue<float> roll_degrees;
 };
-struct Model{char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";uint64_t utc_timestamp_ms=0;float latitude_degrees=0.0f,longitude_degrees=0.0f;char local_time[6]="--:--";float sog=0,depth=0,tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,diesel_percent=0,fresh_percent=0,rpm=0,hours=0,exhaust_temperature=0;ValueValidity depth_validity=ValueValidity::Unavailable,tws_validity=ValueValidity::Unavailable,twd_validity=ValueValidity::Unavailable;uint8_t active=0,muted=0,meteo_valid=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false,position_valid=false,utc_time_valid=false,local_time_valid=false,synthetic_data=false,gust_simulated=false;char halmet_fw[12]="--";};
+struct Model{
+	int16_t local_utc_offset_minutes=0;
+	bool local_utc_offset_valid=false;
+	int64_t local_timestamp_ms=0;
+	AppValue<float> significant_wave_height_m;
+	AppValue<float> wave_period_s;
+	AppValue<float> heave_m;
+	AppValue<float> roll_degrees;
+char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";uint64_t utc_timestamp_ms=0;float latitude_degrees=0.0f,longitude_degrees=0.0f;char local_time[6]="--:--";float sog=0,depth=0,tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,diesel_percent=0,fresh_percent=0,rpm=0,hours=0,exhaust_temperature=0;ValueValidity depth_validity=ValueValidity::Unavailable,tws_validity=ValueValidity::Unavailable,twd_validity=ValueValidity::Unavailable;uint8_t active=0,muted=0,meteo_valid=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false,position_valid=false,utc_time_valid=false,local_time_valid=false,synthetic_data=false,gust_simulated=false,alarm_status_valid=false;char halmet_fw[12]="--";};
 }

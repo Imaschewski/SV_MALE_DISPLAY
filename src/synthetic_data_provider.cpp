@@ -1,4 +1,5 @@
 #include "synthetic_data_provider.h"
+#include <Arduino.h>
 #include <math.h>
 
 namespace svmale
@@ -10,7 +11,7 @@ namespace svmale
         ValueMetadata metadata(ValueUnit unit, uint64_t elapsed_ms)
         {
             return ValueMetadata(unit, ValueValidity::Valid, ValueSource::Synthetic,
-                                 SYNTHETIC_EPOCH_MS + elapsed_ms, true);
+                                 elapsed_ms, true);
         }
 
         // Triangle 0..1 with the given full period in seconds.
@@ -72,11 +73,34 @@ namespace svmale
 
         const uint32_t phase = static_cast<uint32_t>(seconds % 120);
         const uint32_t route_step = phase <= 60 ? phase : 120 - phase;
-        const uint64_t sample_time = elapsed_ms;
+        const uint64_t sample_time = millis();
+        model.n2k_status_active = true;
+        model.n2k_status_valid = true;
+        model.n2k_status_received_ms = static_cast<uint32_t>(sample_time);
+        model.halmet_status_valid = true;
+        model.halmet_status_received_ms = static_cast<uint32_t>(sample_time);
+        model.alarm_status_valid = true;
+        model.alarm_active_mask = 0;
+        // One-shot synthetic alarm test for alarm/backlight interaction.
+        constexpr bool SYNTHETIC_ALARM_TEST_ENABLED = true;
+        if (SYNTHETIC_ALARM_TEST_ENABLED && seconds >= 40 && seconds < 80)
+        {
+            model.alarm_active_mask = 1U << static_cast<uint8_t>(Alarm::Fire);
+            if (seconds >= 60)
+                model.alarm_active_mask |= 1U << static_cast<uint8_t>(Alarm::Bilge);
+        }
+        model.alarm_acknowledged_mask = 0;
+        model.alarm_status_received_ms = static_cast<uint32_t>(sample_time);
 
         const float latitude = 60.1230f + route_step * 0.000023f;
         const float longitude = 24.9870f + route_step * 0.000046f;
         const float synthetic_depth = 2.0f + static_cast<float>(route_step) / 60.0f;
+        // 2026-10-02 00:00 UTC, Helsinki test position: EEST (UTC+03:00).
+        model.utc_timestamp_ms = SYNTHETIC_EPOCH_MS + elapsed_ms;
+        model.utc_time_valid = true;
+        model.utc_received_ms = static_cast<uint32_t>(sample_time);
+        model.local_utc_offset_minutes = 180;
+        model.local_utc_offset_valid = true;
         model.position = sample(GeoPosition{latitude, longitude}, ValueUnit::Degrees, sample_time);
         model.sog_knots = sample(4.8f + (seconds % 9) * 0.15f, ValueUnit::Knots, sample_time);
         model.depth_meters = sample(synthetic_depth, ValueUnit::Meters, sample_time);
@@ -105,6 +129,11 @@ namespace svmale
                                           ValueUnit::Percent, sample_time);
         model.freshwater_liters = sample(81.0f - (seconds % 1200) * 0.005f,
                                          ValueUnit::Liters, sample_time);
+        model.significant_wave_height_m = sample(0.8f + 0.4f * triangle(seconds, 120),
+                                                 ValueUnit::Meters, sample_time);
+        model.wave_period_s = sample(5.0f + triangle(seconds, 180), ValueUnit::Seconds, sample_time);
+        model.heave_m = sample(0.35f * sinf(seconds * 1.04719755f), ValueUnit::Meters, sample_time);
+        model.roll_degrees = sample(12.0f * sinf(seconds * 0.39269908f), ValueUnit::Degrees, sample_time);
         return true;
     }
 }

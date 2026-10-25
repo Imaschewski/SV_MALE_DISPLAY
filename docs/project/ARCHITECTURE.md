@@ -2,6 +2,22 @@
 
 Decision: D-011, accepted 2026-10-01. HALMET and Display are separate firmware projects.
 
+## Confirmed Sister Project and Boundary (2026-10-18)
+
+- HALMET: `C:\Projekte\SV_MALE\HALMET`; Display: `C:\Projekte\SV_MALE\DISPLAY`. Separate source trees and Git histories.
+- HALMET is based directly on official Hat Labs upstream `hatlabs/HALMET-example-firmware`, branch `main`, base commit `20d2a944cf4df9d7ca3ad97036b644037d31db67`.
+- HALMET maintains its own `AI_WORKING_STATE.md` and `docs/project/ARCHITECTURE.md`, `CURRENT_STATE.md`, `DECISIONS.md`, and `DISPLAY_INTERFACE.md`.
+- HALMET is the single source of truth for acquisition, NMEA 2000 reception, raw values, calibration, linearization, sensor filtering, plausibility checks, unit conversion, validity, age/timestamps, persistent calibration data, and normalized values.
+- Display owns HMI, interaction, graphs, the 36-hour history, trends, weather interpretation/hints, solar calculation, moon phase, calibration-assistant operation, visual animation, and display-only damping. It must not repair sensor quality by filtering measurements.
+- Sources share one downstream path: `SIMULATION: SyntheticDataProvider -> AppModel`; `REALDATA: HALMET -> AppModel`; then `AppModel -> Model -> UI / history / calculations`. Connecting HALMET must not require reimplementing Display domain logic.
+- Commands flow back from Display to HALMET for alarm acknowledgement, calibration actions and calibration values. Other control commands require explicit agreement.
+- Calibration flow: Display requests an action; HALMET acquires the real raw value, computes/checks, persists, and confirms; Display updates presentation/status. Existing local calibration remains untouched as a transitional implementation, not a competing permanent authority.
+- HALMET supplies normalized `significant_wave_height_m`, `wave_period_s`, and `roll_degrees`, with validity and age. Significant wave height is computed on HALMET, never reconstructed from heave on Display. Display needs no PGN or physical-sensor knowledge.
+- The concrete HALMET-Display protocol is not yet agreed. Do not speculate about payloads, frames, message IDs, or pin assignments.
+- Share decisions about ownership, required data, direction, validity/status, calibration workflows, and the future agreed protocol only. No automatic synchronization or copying of project-specific implementation details.
+
+This confirmed boundary expands older "HMI-only" wording below to explicitly include Display interpretation and calculations. It does not implement transport or certify hardware behavior.
+
 ## Hardware and Data Flow
 
 - System controller: Hat Labs HALMET.

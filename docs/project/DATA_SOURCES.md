@@ -6,9 +6,15 @@ This contract is part of accepted architecture decisions D-011 through D-018. Th
 
 Local sensor readings and data received from NMEA 2000 are acquired and interpreted by HALMET. HALMET generates application-level values and sends them over UART. Display consumes those messages only. NMEA 2000/CAN, PGNs, sensor buses, and HALMET internals are not Display data sources.
 
-## UTC and Position-Based Local Time
+Confirmed 2026-10-18: HALMET is an independent sister project at `C:\Projekte\SV_MALE\HALMET`, based on official `hatlabs/HALMET-example-firmware`, branch `main`, commit `20d2a944cf4df9d7ca3ad97036b644037d31db67`. Project memories and Git histories remain separate; see [ARCHITECTURE.md](ARCHITECTURE.md) for ownership.
 
-UTC is expected as the HALMET-owned `system.utc_time` application value (UTC Unix milliseconds); the Display does not read NMEA 2000 directly. The current firmware has no active UTC-time input path, so the status bar keeps UTC date/time as placeholders until that application value is supplied. Position-based local time additionally requires a coordinate-to-IANA-time-zone resolver with geographic boundary data and time-zone rules including daylight-saving transitions. No such resolver or data set is currently included; local time remains a placeholder until this component is selected and integrated.
+`SIMULATION: SyntheticDataProvider -> AppModel` and `REALDATA: HALMET -> AppModel` use the identical downstream `AppModel -> Model -> UI / history / calculations` path. HALMET owns normalization, validity, age/timestamps, and sensor calibration/filtering. Missing real data stays invalid or unavailable: no tank value is not 0%, no RPM is not 0 U/min, no pressure is not normal pressure, and no wave value is not 0 m. A numeric value alone never establishes validity.
+
+The concrete HALMET-Display protocol remains undefined. Existing model fields are normalized application inputs, not agreed wire messages. Do not invent payloads, frames, message IDs, or pin assignments. Display-to-HALMET requests cover alarm acknowledgement, calibration commands/values, and later explicitly agreed controls; existing local calibration is transitional and remains untouched.
+
+## UTC and Supplied Local Offset
+
+Current normalized inputs are `AppModel.utc_timestamp_ms`, `utc_time_valid`, `local_utc_offset_minutes`, and `local_utc_offset_valid`. Simulation supplies coherent time/position inputs; REALDATA will receive these from HALMET, without direct Display NMEA 2000 decoding. Display calculates local time as UTC plus the supplied offset, including the upstream-defined summer/winter-time offset. Invalid UTC or offset leaves local time unavailable. No longitude approximation or geographic time-zone database is required on Display. Existing solar and moon calculations use the same UTC input; solar calculation also uses the normalized position. The older `system.utc_time` catalogue name does not define a wire field.
 
 ## Required Value Metadata (D-013, D-014, D-016)
 

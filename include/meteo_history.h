@@ -20,6 +20,7 @@ namespace svmale
         METEO_VALID_GUST = 1 << 4,
         METEO_VALID_TWA = 1 << 5,
         METEO_VALID_TWD = 1 << 6,
+        METEO_VALID_WAVE = 1 << 7,
     };
 
     enum class MeteoField : uint8_t
@@ -31,6 +32,7 @@ namespace svmale
         Gust,        // 0.1 kn
         Twa,         // whole degrees 0..359
         Twd,         // whole degrees 0..359
+        Wave,        // 0.1 m
     };
 
     struct MeteoHistorySample
@@ -41,6 +43,7 @@ namespace svmale
         uint16_t gust_dkn;
         uint16_t twa_deg;
         uint16_t twd_deg;
+        int16_t wave_dm;
         uint8_t humidity_pct;
         uint8_t valid; // MeteoValidBit mask; value fields are ignored when their bit is clear
     };
