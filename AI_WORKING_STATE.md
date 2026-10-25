@@ -499,3 +499,12 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - 30000 ms bleiben temporaerer Testtimeout; Backlight-Diagnosen und START/reset_reason bleiben erhalten.
 - Synthetischer Alarmtest bleibt deaktiviert. Andere offene Alarm-/Daten-/UI-Aenderungen sind nicht Bestandteil dieses Backlight-Commits.
 - Git-Ausgangspunkt: `1de626b`; diese Hardwarebestaetigung ersetzt aeltere Aussagen zum nicht funktionierenden AUTO/Wake.
+
+## Freeze des wiederhergestellten Projektstands 2026-10-25
+
+- Aktueller Hardwarezustand vom Nutzer akzeptiert: N2K/Status wieder korrekt, Touch-Wake aktuell wieder vernuenftig.
+- AUTO-Backlight bleibt im 30-s-Testmodus; vorhandene Diagnoseausgaben bleiben erhalten.
+- Synthetischer Alarmtest deaktiviert; Alarmarbeiten hinten angestellt, Alarmarchitektur bleibt erhalten.
+- Saemtliche wiederhergestellte Architektur-/HMI-Arbeit bleibt geschuetzt und vollstaendig erhalten.
+- Vollstaendige Sicherungsbasis: `dc7ea6a`; dieser Freeze sichert zusaetzlich den deaktivierten Alarmtest und diese Statusnotiz. Keine Funktionsaenderung.
+- Dieser Abschnitt ist der aktuelle bestaetigte Stand und hat Vorrang vor widersprechenden aelteren Zwischenstaenden.

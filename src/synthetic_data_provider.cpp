@@ -82,7 +82,7 @@ namespace svmale
         model.alarm_status_valid = true;
         model.alarm_active_mask = 0;
         // One-shot synthetic alarm test for alarm/backlight interaction.
-        constexpr bool SYNTHETIC_ALARM_TEST_ENABLED = true;
+        constexpr bool SYNTHETIC_ALARM_TEST_ENABLED = false;
         if (SYNTHETIC_ALARM_TEST_ENABLED && seconds >= 40 && seconds < 80)
         {
             model.alarm_active_mask = 1U << static_cast<uint8_t>(Alarm::Fire);
