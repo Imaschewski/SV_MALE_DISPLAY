@@ -3294,7 +3294,10 @@ static double motor_hours_value();
 
     static void ack(lv_event_t *)
     {
-        // HALMET validates and acknowledges active alarm channels.
+        Serial.println("ALARM ACK BUTTON");
+        const AlarmAckRequestResult result = request_alarm_acknowledgement(m.active);
+        if (result == AlarmAckRequestResult::TransportUnavailable)
+            Serial.println("ALARM ACK TRANSPORT unavailable");
     }
 
     static const char *alarm_text(int i)

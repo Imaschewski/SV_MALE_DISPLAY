@@ -532,3 +532,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - Einmaliger synthetischer Test pro Neustart: 0-35 s alarmfrei, 35-40 s FIRE, 40-45 s FIRE+BILGE, ab 45 s alarmfrei; beide unquittiert.
 - 30-s-Testtimeout, bestehende Diagnosen und bestaetigte Wake-Sequenzen bleiben erhalten. Keine Quittierung, Historie oder HALMET-Protokollerweiterung.
 - Ausgangsanker: `a0deef5`; dieser Hardwarebefund ersetzt den vorherigen reinen FIRE-Teststand. Sonstige Architektur-/HMI-Arbeit bleibt erhalten.
+
+## Freeze Alarm-Quittierungsanforderung - hardwarebestaetigt 2026-10-25
+
+- Nutzer bestaetigt: Touch-Wake, Alarm-Wake, maximale Alarmhelligkeit, FIRE+BILGE und Zusatzalarmname funktionieren.
+- HORN QUITTIEREN erzeugt pro Tastendruck: `ALARM ACK BUTTON`, `ALARM ACK REQUEST mask=0x...`, `ALARM ACK TRANSPORT unavailable`.
+- `ack()` uebergibt die aktive Maske an `request_alarm_acknowledgement()` in der Datenquellengrenze (`include/data_source.h`, `src/data_source.cpp`); Ergebnis aktuell ausdruecklich `TransportUnavailable`.
+- Keine lokale Fake-Quittierung, Maskenaenderung, Overlay-Schliessung oder erfundene HALMET-Bestaetigung. Kein Transport/Protokoll implementiert; kein behauptetes submitted.
+- Ausgangsanker: `f7f8999`; bestaetigte Wake-/Backlight-Funktionen, 30-s-Testtimeout, Alarmtest und Diagnosen bleiben erhalten.
