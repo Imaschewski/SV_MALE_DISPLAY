@@ -189,12 +189,15 @@ static double motor_hours_value();
     static WxView wxv = {};
     struct EnvironmentView
     {
-        lv_obj_t *sea[2] = {};
+        lv_obj_t *sea[3] = {};
+        lv_obj_t *trend = nullptr;
+        lv_obj_t *status = nullptr;
         lv_obj_t *roll = nullptr;
         lv_obj_t *ship[7] = {};
         lv_point_precise_t points[7][11] = {};
         bool roll_valid = false;
         float displayed_roll = 0.0f;
+        float target_roll = 0.0f;
         lv_obj_t *sunrise = nullptr;
         lv_obj_t *sunset = nullptr;
         lv_obj_t *moon = nullptr;
@@ -1270,6 +1273,18 @@ static double motor_hours_value();
         return field.try_get(value) && field.metadata().unit == unit && isfinite(value);
     }
 
+    static const char *environment_quality_text(ValueValidity validity)
+    {
+        switch (validity)
+        {
+        case ValueValidity::Valid: return "";
+        case ValueValidity::Unavailable: return "nicht verfügbar";
+        case ValueValidity::Invalid: return "ungültig";
+        case ValueValidity::Stale: return "veraltet";
+        default: return "unbekannt";
+        }
+    }
+
     static void environment_moon_draw(lv_event_t *event)
     {
         const int phase = environment.moon_phase;
@@ -1305,7 +1320,8 @@ static double motor_hours_value();
 
     static void environment_draw_roll(float roll, bool valid)
     {
-        const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
+        const lv_color_t value_color = themed(valid ?
+            (simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT) : COLOR_MUTED);
         char text[96];
         environment.displayed_roll = roll;
         if (valid)
@@ -1316,7 +1332,9 @@ static double motor_hours_value();
                      displayed_degrees > 0 ? " STB" : (displayed_degrees < 0 ? " BB" : ""));
         }
         else
-            snprintf(text, sizeof(text), "NEIGUNG --°");
+            snprintf(text, sizeof(text), "NEIGUNG --° (%s)",
+                     environment_quality_text(m.roll_degrees.metadata().validity == ValueValidity::Valid ?
+                                              ValueValidity::Invalid : m.roll_degrees.metadata().validity));
         lv_label_set_text(environment.roll, text);
         lv_obj_set_style_text_color(environment.roll, value_color, LV_PART_MAIN);
         static const int counts[7] = {11, 5, 2, 3, 5, 4, 2};
@@ -1329,8 +1347,8 @@ static double motor_hours_value();
             {{-40, -14}, {-30, -38}, {30, -38}, {40, -14}, {-40, -14}},
             {{-10, 58}, {-7, 84}, {7, 84}, {10, 58}},
             {{-31, -91}, {31, -91}}};
-        // Bow view: starboard is on the viewer's left.
-        const float angle = valid ? -roll * 3.14159265f / 180.0f : 0.0f;
+        // Stern view: starboard is on the viewer's right.
+        const float angle = valid ? roll * 3.14159265f / 180.0f : 0.0f;
         const float cosine = cosf(angle), sine = sinf(angle);
         for (int i = 0; i < 7; ++i)
         {
@@ -1343,7 +1361,7 @@ static double motor_hours_value();
             for (int j = 0; j < counts[i]; ++j)
             {
                 environment.points[i][j].x = 240 + lroundf(shape[i][j].x * cosine - shape[i][j].y * sine);
-                environment.points[i][j].y = 170 + lroundf(shape[i][j].x * sine + shape[i][j].y * cosine);
+                environment.points[i][j].y = 154 + lroundf(shape[i][j].x * sine + shape[i][j].y * cosine);
             }
             lv_line_set_points(environment.ship[i], environment.points[i], counts[i]);
             lv_obj_set_style_line_color(environment.ship[i], value_color, LV_PART_MAIN);
@@ -1360,41 +1378,83 @@ static double motor_hours_value();
         if (environment.roll == nullptr)
             return;
         const lv_color_t value_color = themed(simulation_enabled() ? COLOR_TEST_DATA : COLOR_TEXT);
-        const AppValue<float> *fields[2] = {&m.significant_wave_height_m, &m.wave_period_s};
-        const ValueUnit units[2] = {ValueUnit::Meters, ValueUnit::Seconds};
+        const AppValue<float> *fields[3] = {&m.wave_height_m, &m.significant_wave_height_m, &m.wave_period_s};
+        const ValueUnit units[3] = {ValueUnit::Meters, ValueUnit::Meters, ValueUnit::Seconds};
         char text[96];
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
         {
             float value;
-            if (environment_value(*fields[i], units[i], value) &&
-                (i == 0 ? value >= 0.0f : value > 0.0f))
-                snprintf(text, sizeof(text), "%.1f %s", value, i == 1 ? "s" : "m");
+            const bool valid = environment_value(*fields[i], units[i], value) &&
+                (i == 2 ? value > 0.0f && value <= 6553.4f : value >= 0.0f && value <= 655.34f);
+            if (valid)
+                snprintf(text, sizeof(text), "%.1f %s", value, i == 2 ? "s" : "m");
             else
-                snprintf(text, sizeof(text), "-- %s", i == 1 ? "s" : "m");
+                snprintf(text, sizeof(text), "-- %s\n%s", i == 2 ? "s" : "m",
+                         environment_quality_text(fields[i]->metadata().validity == ValueValidity::Valid ?
+                                                  ValueValidity::Invalid : fields[i]->metadata().validity));
             lv_label_set_text(environment.sea[i], text);
-            lv_obj_set_style_text_color(environment.sea[i], value_color, LV_PART_MAIN);
+            lv_obj_set_style_text_font(environment.sea[i],
+                                      with_latin(valid ? &lv_font_montserrat_32 : &lv_font_montserrat_18),
+                                      LV_PART_MAIN);
+            lv_obj_set_style_text_color(environment.sea[i], valid ? value_color : themed(COLOR_MUTED),
+                                        LV_PART_MAIN);
+            lv_obj_align(environment.sea[i], LV_ALIGN_CENTER, 0, 12);
         }
+
+        const char *trend = "Trend nicht verfügbar";
+        bool trend_available = false;
+        float hs;
+        if (m.sea_state_status == SeaStateStatus::Valid &&
+            environment_value(m.significant_wave_height_m, ValueUnit::Meters, hs) &&
+            hs >= 0.0f && hs <= 655.34f)
+        {
+            switch (m.sea_state_trend)
+            {
+            case SeaStateTrend::Increasing: trend = "zunehmend"; trend_available = true; break;
+            case SeaStateTrend::Stable: trend = "stabil"; trend_available = true; break;
+            case SeaStateTrend::Decreasing: trend = "abnehmend"; trend_available = true; break;
+            default: break;
+            }
+        }
+        snprintf(text, sizeof(text), "TREND: %s", trend);
+        lv_label_set_text(environment.trend, text);
+        lv_obj_set_style_text_color(environment.trend,
+                                    trend_available ? value_color : themed(COLOR_MUTED), LV_PART_MAIN);
+        const char *status;
+        switch (m.sea_state_status)
+        {
+        case SeaStateStatus::Valid: status = ""; break;
+        case SeaStateStatus::NotEnoughData: status = "Noch nicht genügend Daten"; break;
+        case SeaStateStatus::Rebuilding: status = "Seegang wird neu aufgebaut"; break;
+        case SeaStateStatus::InputStale: status = "Seegangsdaten veraltet"; break;
+        case SeaStateStatus::InvalidInput: status = "Seegangsdaten ungültig"; break;
+        default: status = "Seegangsstatus unbekannt"; break;
+        }
+        lv_label_set_text(environment.status, status);
 
         float roll = 0.0f;
         const bool valid = environment_value(m.roll_degrees, ValueUnit::Degrees, roll) &&
                            roll >= -180.0f && roll <= 180.0f;
-        lv_anim_del(&environment, environment_roll_animation);
-        const float difference = fabsf(roll - environment.displayed_roll);
-        if (!valid || !environment.roll_valid || difference > 1.0f)
-            environment_draw_roll(roll, valid);
-        else if (difference >= 0.15f)
+        if (!valid || !environment.roll_valid)
         {
-            // Display-only: settle small changes briefly; large changes remain immediate.
+            lv_anim_del(&environment, environment_roll_animation);
+            environment_draw_roll(roll, valid);
+        }
+        else if (roll != environment.target_roll)
+        {
+            // Retarget from the visible angle; the supplied measurement remains unchanged.
+            lv_anim_del(&environment, environment_roll_animation);
             lv_anim_t animation;
             lv_anim_init(&animation);
             lv_anim_set_var(&animation, &environment);
             lv_anim_set_values(&animation, lroundf(environment.displayed_roll * 1000.0f),
                                lroundf(roll * 1000.0f));
-            lv_anim_set_time(&animation, 120);
+            lv_anim_set_time(&animation, 160);
             lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
             lv_anim_set_exec_cb(&animation, environment_roll_animation);
             lv_anim_start(&animation);
         }
+        environment.target_roll = roll;
         environment.roll_valid = valid;
 
         static bool cached = false;
@@ -1463,24 +1523,26 @@ static double motor_hours_value();
 
     static void show_environment()
     {
-        const char *names[2] = {"WELLENHÖHE", "WELLEN-\nPERIODE"};
-        for (int i = 0; i < 2; ++i)
+        const char *names[3] = {"WELLENHÖHE", "HS", "PERIODE"};
+        for (int i = 0; i < 3; ++i)
         {
-            lv_obj_t *panel = info_panel(24 + i * 164, 78, 156, 96, names[i], "--", &environment.sea[i]);
+            lv_obj_t *panel = info_panel(24 + i * 164, 78, 156, 80, names[i], "--", &environment.sea[i]);
             lv_obj_t *heading = lv_obj_get_child(panel, 0);
-            lv_obj_set_pos(heading, 6, 12);
+            lv_obj_set_pos(heading, 6, 8);
             lv_obj_set_width(heading, 144);
             lv_obj_set_style_text_letter_space(heading, -1, LV_PART_MAIN);
             lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-            if (i == 1)
-                lv_obj_set_y(heading, 4);
         }
+        environment.trend = mklabel(mainc, "", &lv_font_montserrat_18);
+        lv_obj_set_pos(environment.trend, 24, 164);
+        environment.status = mklabel(mainc, "", &lv_font_montserrat_18, COLOR_MUTED);
+        lv_obj_set_pos(environment.status, 24, 190);
 
         lv_obj_t *ship = lv_obj_create(mainc);
-        lv_obj_set_pos(ship, 24, 186);
-        lv_obj_set_size(ship, 484, 336);
+        lv_obj_set_pos(ship, 24, 218);
+        lv_obj_set_size(ship, 484, 304);
         style_panel(ship);
-        static const lv_point_precise_t water[2] = {{20, 190}, {460, 190}};
+        static const lv_point_precise_t water[2] = {{20, 174}, {460, 174}};
         lv_obj_t *waterline = lv_line_create(ship);
         lv_line_set_points(waterline, water, 2);
         lv_obj_set_style_line_color(waterline, themed(COLOR_MUTED), LV_PART_MAIN);

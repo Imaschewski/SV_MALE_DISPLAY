@@ -6,6 +6,8 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 
 ## Aktueller bestätigter Stand
 
+Maßgeblich ist der hardwarebestätigte Seegangs-/Backlight-Meilenstein vom 2026-11-07 am Ende dieser Datei. Er ersetzt insbesondere den früheren 30-s-AUTO-OFF-Teststand; ältere Meilensteine bleiben historische Nachweise.
+
 - Projekt: Waveshare ESP32-S3-Touch-LCD-7B, 1024 × 600, LVGL 9.2.2.
 - Display, Touch, Upload, USB-UART und LVGL funktionieren auf echter Hardware.
 - PlatformIO-Umgebung: `waveshare_7b`.
@@ -71,9 +73,10 @@ Für visuelle UI-Änderungen jeweils getrennt: vorhandene HOME-Koordinaten direk
 
 ## Aktueller Git-Anker
 
-- Commit: `7d1702e`
-- Nachricht: `Update HOME layout and N2K coordinate display`
-- Dieser Commit ist hardware-accepted und die verbindliche Projektbasis.
+- Hardwarebestätigter Stand: Seegang / Umgebung / Roll / Backlight, Meilenstein 2026-11-07.
+- Zugehörige Commit-Nachricht: `feat: finalize sea state UI and backlight behavior`; der Commit-Hash ist in der Git-Historie zu finden.
+- Git-Ausgangspunkt dieser Iterationen: `6eca077`; vorheriger hardwarebestätigter Checkpoint: `0cd89bf`.
+- `7d1702e` (`Update HOME layout and N2K coordinate display`) bleibt ein früherer hardwarebestätigter HOME-Anker, nicht die aktuelle Gesamtbasis.
 - `3f22ebc` bleibt als früherer, supersedierter Git-Anker in der Historie erhalten.
 
 ## Relevante frühere Git-Anker
@@ -147,7 +150,7 @@ Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
 - TAG/NACHT ändern ausschließlich Farben, niemals die Helligkeit.
 - SETUP → DISPLAY → HELLIGKEIT ist die einzige Helligkeitssteuerung.
 - DARSTELLUNG: `[ TAG ] [ NACHT ] [ AUTO ]`. AUTO ist kein drittes Thema und wählt später TAG oder NACHT; derzeit ohne Funktion.
-- MODUS: `[ IMMER AN ] [ AUTOMATISCH AUS ]` (Beschriftung bezeichnet das automatische Display-Timeout-Verhalten).
+- MODUS: `[ IMMER AN ] [ AUTOMATISCH AUS ]`; seit dem Meilenstein 2026-11-07 dimmt AUTOMATISCH AUS nach 3 Minuten auf 10 %, statt vollständig auszuschalten.
 - DAY und NIGHT nutzen identische Geometrie, Positionen, Abmessungen, Schriften, Abstände und Rahmen.
 - Keine Persistenz: nach Reset ist TAG aktiv.
 
@@ -157,8 +160,8 @@ Nutzerbestätigung: `ACCEPTED ON HARDWARE`.
 - PWM-Richtung auf Hardware verifiziert (active-low): `pwm = 97 - (percent * 97 / 100)`; 100 % = maximale Helligkeit (PWM 0), Minus dunkler, Plus heller, 10 % bleibt sichtbar und nutzbar.
 - Schritt 10 %, Bereich 10–100 %, IO2 bleibt immer aktiv, kein 0 %.
 - Umsetzung: `backlight_test_pwm()` in `backlight.cpp/.h`, Aufruf aus den `-`/`+`-Callbacks in `ui.cpp`. Die temporären Textanzeigen (`HELLIGKEIT: XX %`, `PWM: YY`) sind entfernt; der Wert steht nur zwischen den Tasten.
-- Helligkeit und Darstellung sind dauerhaft getrennte Belange: TAG, NACHT, AUTO und MODUS ändern die Helligkeit nie.
-- Offen: Helligkeit ist noch nicht in NVS persistiert (nach Reset 100 %), `backlight_test_pwm` ist noch eine Testfunktion und nicht an `day`/`night`/Modus/Alarm/Wake angebunden; AUTO unter DARSTELLUNG und AUTOMATISCH AUS ohne Funktion.
+- Helligkeit und Darstellung sind dauerhaft getrennte Belange: TAG, NACHT und AUTO unter DARSTELLUNG ändern die Helligkeit nie. Der Backlight-MODUS verwendet die Benutzerhelligkeit und die hardwarebestätigte AUTO-Dimmung vom 2026-11-07.
+- Offen: Benutzerhelligkeit ist noch nicht in NVS persistiert (nach Reset 100 %); die Funktion heißt weiterhin `backlight_test_pwm`. Seit 2026-11-07 merkt der Backlight-Code den darüber eingestellten Wert für Moduswechsel, Touch-Rückkehr und Alarmende.
 
 ## Hardware-akzeptierte MOTOR- und TANKS-Screens (Baseline, 2026-10-07)
 
@@ -492,7 +495,11 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 
 - Es gibt kein RPM-Validitätsflag im Model; ungültige RPM erreicht die UI als 0.
 
-## Backlight AUTO / Touch-Wake - hardwarebestaetigt 2026-10-25
+## Historische Backlight-/Alarm-Teststände vom 2026-10-25
+
+Die folgenden Abschnitte bis einschließlich „Freeze Alarm-Quittierungsanforderung“ dokumentieren den damaligen Teststand. Aussagen zu 30 s / 30000 ms, vollständigem AUTO-AUS über IO2=0 und unterdrücktem Wake-Touch sind seit 2026-11-07 überholt: aktuell gilt 180000 ms bis zur 10-%-Dimmung bei eingeschaltetem Display, danach normaler Touch mit Rückkehr zur Benutzerhelligkeit. Die bestätigte Alarmanzeige und Alarm-Wake-Sequenz bleiben erhalten; die neue Helligkeitsrückkehr beim Alarmende steht im aktuellen Meilenstein unten.
+
+## Backlight AUTO / Touch-Wake - hardwarebestaetigt 2026-10-25 (historisch)
 
 - Nutzer bestaetigt: AUTO schaltet nach 30 s vollstaendig AUS; Touch-Wake funktioniert 5/5; der Wake-Touch loest keine UI-Funktion aus.
 - AUS schreibt nur IO2=0; Wake schreibt nur IO2=1, ohne PWM-Schreibzugriff.
@@ -507,7 +514,7 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - Synthetischer Alarmtest deaktiviert; Alarmarbeiten hinten angestellt, Alarmarchitektur bleibt erhalten.
 - Saemtliche wiederhergestellte Architektur-/HMI-Arbeit bleibt geschuetzt und vollstaendig erhalten.
 - Vollstaendige Sicherungsbasis: `dc7ea6a`; dieser Freeze sichert zusaetzlich den deaktivierten Alarmtest und diese Statusnotiz. Keine Funktionsaenderung.
-- Dieser Abschnitt ist der aktuelle bestaetigte Stand und hat Vorrang vor widersprechenden aelteren Zwischenstaenden.
+- Dieser Abschnitt sichert den historischen Stand vom 2026-10-25. Für das aktuelle Seegangs-/Backlight-Verhalten ist der Meilenstein 2026-11-07 maßgeblich.
 
 ## Freeze Alarm-Wake - hardwarebestaetigt 2026-10-25
 
@@ -553,3 +560,40 @@ Status: akzeptiert. Temporäre Ausnahme von der HALMET-Besitzregel (siehe oben):
 - HALMET bleibt Single Source of Truth fuer Sensorik, Validitaet, Kalibrierung und Alarmzustaende. Ohne echtes HALMET-Alarmbackend darf ALARM_ACK nur REJECTED liefern, keinen simulierten Erfolg.
 - Registermap: STATUS: DRAFT – NICHT IMPLEMENTIERUNGSVERBINDLICH. Offene Definitionen und Hardwarefreigaben stehen ausschliesslich im fuehrenden Vertrag.
 - Nur Dokumentationskonsolidierung: keine Firmwareaenderung, kein Build/Test und keine neue Hardwareabnahme. Bestaetigte UI-, Alarm- und Backlight-Baselines bleiben unveraendert.
+
+## Hardware-akzeptierter Seegangs- und Backlight-Meilenstein (2026-11-07)
+
+Status: `HARDWARE_ACCEPTED`. Nutzer bestätigt den aktuellen DISPLAY-Stand nach erfolgreichem Hardwaretest. Dieser Abschnitt hat für Seegang, Roll und Backlight Vorrang vor widersprechenden älteren Testständen.
+
+### Seegang / Umgebung / Roll
+
+- Bestehende Umgebung-Seite weiterverwendet: getrennte Kacheln WELLENHÖHE (letzte vollständige gültige Einzelwelle), HS (signifikante Wellenhöhe) und PERIODE (repräsentative Wellenperiode).
+- Trenddarstellung: zunehmend / stabil / abnehmend; UNKNOWN erscheint als „Trend nicht verfügbar“. DISPLAY berechnet keinen Seegangstrend.
+- Statusdarstellung hardwarebestätigt: „Noch nicht genügend Daten“, „Seegang wird neu aufgebaut“, „Seegangsdaten veraltet“ und „Seegangsdaten ungültig“; VALID zeigt die normale Darstellung.
+- Nicht gültige Einzelwerte erscheinen als Striche mit Qualitätsangabe. Bei NOT_ENOUGH_DATA / REBUILDING darf die Einzelwellenhöhe bereits gültig sein, während Hs und Periode fehlen. Roll bleibt unabhängig.
+- WELLE-Graph verwendet weiterhin Hs und dieselbe bestehende 36-h-RAM-Historie; keine zweite Historie.
+- Bestehende Bootsgrafik und Wasserlinie erhalten. Rein visuelle 160-ms-Animation führt auch größere Winkeländerungen weich nach; keine sensorische Filterung im DISPLAY.
+- Betrachtung in Fahrtrichtung mit Blick auf das Heck: Steuerbord liegt rechts im Bild. Positiver HALMET-Roll bedeutet weiterhin Steuerbordseite abgesenkt; nur die Zeichenrotation ist an diese Ansicht angepasst.
+- Ungültiger Roll stoppt die Animation und blendet das Boot aus. Heave wird nicht angezeigt.
+- Modellfelder für Einzelwellenhöhe, Hs, Periode, Trend, Status, jeweilige Qualität und getrennte Seegangs-/Roll-Datenalter vorhanden. HALMET-Codes werden explizit semantisch zugeordnet; unbekannte Codes werden nicht als gültig ausgelegt.
+- Hardwarebestätigung gilt für Darstellung und Verhalten mit TESTDATEN: bestehender SyntheticDataProvider, deterministischer 300-s-Zustandszyklus, über DATA_SOURCE abschaltbar. Kein Modbus-Empfang, keine neue Registermap und keine bestätigte reale Sensor-/HALMET-Datenübertragung.
+- Wetter-, Sonne-/Mondfunktionen, Farbpaletten, Navigation und Alarmanzeige bleiben unverändert.
+
+### Backlight
+
+- Benutzerhelligkeit aus der bestehenden Einstellung ist maßgeblich: 10–100 %. Keine separate AUTO- oder Alarm-Benutzerhelligkeit; der zuletzt eingestellte Wert wird im Backlight-Code im RAM gemerkt.
+- IMMER AN bleibt dauerhaft eingeschaltet auf der vom Benutzer eingestellten Helligkeit.
+- AUTOMATISCH AUS dimmt nach 3 Minuten ohne Touch (`180000 ms`) auf 10 %. Das Display bleibt eingeschaltet; kein vollständiges AUTO-Ausschalten über IO2.
+- Touch stellt die eingestellte Benutzerhelligkeit beim nächsten Backlight-Tick unmittelbar wieder her und wird normal als UI-Eingabe verarbeitet, nicht als reiner Wake-Touch unterdrückt. Die 3-Minuten-Inaktivitätszeit beginnt erneut.
+- Alarm erzwingt weiterhin temporär 100 %. Beim Übergang Alarm aktiv -> beendet stellt `backlight_alarm()` die Benutzerhelligkeit wieder her (z. B. 50 % -> 100 % -> 50 %).
+- Alarmhelligkeit überschreibt den gemerkten Benutzerwert nicht. Bestehende Alarm-Wake-/Anzeige- und Alarmbeginn-Logik bleiben erhalten.
+- Active-low-PWM-Richtung unverändert: `pwm = 97 - (percent * 97 / 100)`; 100 % entspricht PWM 0, 10 % entspricht PWM 88.
+- TAG / NACHT / AUTO unter DARSTELLUNG bleiben von der Benutzerhelligkeit getrennt. Benutzerhelligkeit weiterhin ohne NVS-Persistenz, nach Reset 100 %.
+- Der frühere 30-s-Testtimeout, vollständiges AUTO-AUS und die Wake-Touch-Unterdrückung sind keine aktuelle Backlight-Baseline mehr.
+
+### Sicherung / Grenzen
+
+- Letzter DISPLAY-Build `waveshare_7b`: SUCCESS; anschließend vom Nutzer auf Hardware bestätigt, einschließlich Helligkeitsrückkehr nach Alarmende.
+- Meilenstein umfasst `include/app_types.h`, `src/main.cpp`, `src/synthetic_data_provider.cpp`, `src/ui.cpp`, `src/backlight.cpp` und dieses Projektgedächtnis.
+- Hardwaretreiber, Modbus-/RS485-Implementierung, HALMET-Projekt und `.vscode/settings.json` sind nicht Bestandteil der Iterationen oder des Meilenstein-Commits.
+- Commit-Nachricht: `feat: finalize sea state UI and backlight behavior`. Kein Push Bestandteil dieser Sicherung.

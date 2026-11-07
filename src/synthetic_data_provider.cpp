@@ -139,11 +139,80 @@ namespace svmale
                                           ValueUnit::Percent, sample_time);
         model.freshwater_liters = sample(81.0f - (seconds % 1200) * 0.005f,
                                          ValueUnit::Liters, sample_time);
-        model.significant_wave_height_m = sample(0.8f + 0.4f * triangle(seconds, 120),
-                                                 ValueUnit::Meters, sample_time);
-        model.wave_period_s = sample(5.0f + triangle(seconds, 180), ValueUnit::Seconds, sample_time);
+        // UI-only 300-s cycle: startup, three trends, stale, rebuild, unavailable, invalid, recovery.
+        const uint32_t sea_phase = static_cast<uint32_t>(seconds % 300);
+        ValueValidity wave_quality = ValueValidity::Valid;
+        ValueValidity statistics_quality = ValueValidity::Valid;
+        ValueValidity roll_quality = ValueValidity::Valid;
+        model.sea_state_status = SeaStateStatus::Valid;
+        model.sea_state_trend = SeaStateTrend::Stable;
+        if (sea_phase < 12)
+        {
+            model.sea_state_status = SeaStateStatus::NotEnoughData;
+            model.sea_state_trend = SeaStateTrend::Unknown;
+            wave_quality = sea_phase < 6 ? ValueValidity::Unavailable : ValueValidity::Valid;
+            statistics_quality = ValueValidity::Unavailable;
+        }
+        else if (sea_phase < 90)
+            model.sea_state_trend = SeaStateTrend::Increasing;
+        else if (sea_phase >= 150 && sea_phase < 210)
+            model.sea_state_trend = SeaStateTrend::Decreasing;
+        else if (sea_phase >= 210 && sea_phase < 225)
+        {
+            model.sea_state_status = SeaStateStatus::InputStale;
+            model.sea_state_trend = SeaStateTrend::Unknown;
+            wave_quality = statistics_quality = ValueValidity::Stale;
+        }
+        else if (sea_phase >= 225 && sea_phase < 237)
+        {
+            model.sea_state_status = SeaStateStatus::Rebuilding;
+            model.sea_state_trend = SeaStateTrend::Unknown;
+            wave_quality = sea_phase < 231 ? ValueValidity::Unavailable : ValueValidity::Valid;
+            statistics_quality = ValueValidity::Unavailable;
+        }
+        else if (sea_phase >= 237 && sea_phase < 249)
+        {
+            model.sea_state_status = SeaStateStatus::NotEnoughData;
+            model.sea_state_trend = SeaStateTrend::Unknown;
+            wave_quality = statistics_quality = ValueValidity::Unavailable;
+            roll_quality = sea_phase < 243 ? ValueValidity::Unavailable : ValueValidity::Stale;
+        }
+        else if (sea_phase >= 249 && sea_phase < 261)
+        {
+            model.sea_state_status = SeaStateStatus::InvalidInput;
+            model.sea_state_trend = SeaStateTrend::Unknown;
+            wave_quality = statistics_quality = roll_quality = ValueValidity::Invalid;
+        }
+
+        const uint64_t wave_seconds = seconds / 6 * 6;
+        const uint32_t wave_phase = static_cast<uint32_t>(wave_seconds % 300);
+        const float simulated_hs = wave_phase < 12 ? 0.8f :
+            (wave_phase < 90 ? 0.8f + 0.6f * (wave_phase - 12) / 78.0f :
+             (wave_phase < 150 ? 1.4f :
+              (wave_phase < 210 ? 1.4f - 0.6f * (wave_phase - 150) / 60.0f : 0.8f)));
+        ValueMetadata wave_metadata = metadata(ValueUnit::Meters, sample_time);
+        wave_metadata.validity = wave_quality;
+        model.wave_height_m = AppValue<float>(simulated_hs + 0.15f * sinf(wave_seconds * 0.7f),
+                                              wave_metadata);
+        ValueMetadata statistics_metadata = metadata(ValueUnit::Meters, sample_time);
+        statistics_metadata.validity = statistics_quality;
+        model.significant_wave_height_m = AppValue<float>(simulated_hs, statistics_metadata);
+        statistics_metadata.unit = ValueUnit::Seconds;
+        model.wave_period_s = AppValue<float>(5.0f + triangle(wave_seconds, 180), statistics_metadata);
+        static uint64_t last_wave_seconds = UINT64_MAX;
+        static uint64_t last_roll_seconds = UINT64_MAX;
+        if (wave_quality == ValueValidity::Valid)
+            last_wave_seconds = wave_seconds;
+        if (roll_quality == ValueValidity::Valid)
+            last_roll_seconds = seconds;
+        model.sea_state_age_s = last_wave_seconds == UINT64_MAX ? UINT32_MAX :
+            static_cast<uint32_t>(seconds - last_wave_seconds);
+        model.roll_age_s = last_roll_seconds == UINT64_MAX ? UINT32_MAX :
+            static_cast<uint32_t>(seconds - last_roll_seconds);
         model.heave_m = sample(0.35f * sinf(seconds * 1.04719755f), ValueUnit::Meters, sample_time);
-        model.roll_degrees = sample(12.0f * sinf(seconds * 0.39269908f), ValueUnit::Degrees, sample_time);
+        ValueMetadata roll_metadata = metadata(ValueUnit::Degrees, sample_time);
+        roll_metadata.validity = roll_quality;
+        model.roll_degrees = AppValue<float>(12.0f * sinf(seconds * 0.39269908f), roll_metadata);
         return true;
     }
 }

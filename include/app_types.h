@@ -6,6 +6,36 @@ enum class Page:uint8_t{Home,Charts,Weather,Tanks,Engine,Settings,System};
 enum class BacklightMode:uint8_t{Off,On,Auto};
 enum class ThemeMode:uint8_t{Auto,Day,Night};
 enum class ValueValidity:uint8_t{Unknown,Valid,Invalid,Stale,Unavailable};
+enum class SeaStateTrend:uint8_t{Unknown,Increasing,Stable,Decreasing};
+enum class SeaStateStatus:uint8_t{Unknown,NotEnoughData,Valid,InputStale,InvalidInput,Rebuilding};
+inline ValueValidity measurement_quality_from_halmet(uint16_t code){
+	switch(code){
+	case 0:return ValueValidity::Valid;
+	case 1:return ValueValidity::Invalid;
+	case 2:return ValueValidity::Unavailable;
+	case 3:return ValueValidity::Stale;
+	default:return ValueValidity::Unknown;
+	}
+}
+inline SeaStateTrend sea_state_trend_from_halmet(uint16_t code){
+	switch(code){
+	case 0:return SeaStateTrend::Unknown;
+	case 1:return SeaStateTrend::Increasing;
+	case 2:return SeaStateTrend::Stable;
+	case 3:return SeaStateTrend::Decreasing;
+	default:return SeaStateTrend::Unknown;
+	}
+}
+inline SeaStateStatus sea_state_status_from_halmet(uint16_t code){
+	switch(code){
+	case 0:return SeaStateStatus::NotEnoughData;
+	case 1:return SeaStateStatus::Valid;
+	case 2:return SeaStateStatus::InputStale;
+	case 3:return SeaStateStatus::InvalidInput;
+	case 4:return SeaStateStatus::Rebuilding;
+	default:return SeaStateStatus::Unknown;
+	}
+}
 enum class ValueSource:uint8_t{Unknown,Synthetic,UartApplication};
 enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius,Seconds};
 struct ValueMetadata{
@@ -65,8 +95,14 @@ struct AppModel{
 	AppValue<float> pressure_hectopascals;
 	AppValue<float> outside_temperature_celsius;
 	AppValue<float> humidity_percent;
+	AppValue<float> wave_height_m;
 	AppValue<float> significant_wave_height_m;
 	AppValue<float> wave_period_s;
+	SeaStateTrend sea_state_trend=SeaStateTrend::Unknown;
+	SeaStateStatus sea_state_status=SeaStateStatus::Unknown;
+	// Upstream ages, not receipt times; UINT32_MAX means no valid time reference.
+	uint32_t sea_state_age_s=UINT32_MAX;
+	uint32_t roll_age_s=UINT32_MAX;
 	AppValue<float> heave_m;
 	AppValue<float> roll_degrees;
 };
@@ -74,8 +110,13 @@ struct Model{
 	int16_t local_utc_offset_minutes=0;
 	bool local_utc_offset_valid=false;
 	int64_t local_timestamp_ms=0;
+	AppValue<float> wave_height_m;
 	AppValue<float> significant_wave_height_m;
 	AppValue<float> wave_period_s;
+	SeaStateTrend sea_state_trend=SeaStateTrend::Unknown;
+	SeaStateStatus sea_state_status=SeaStateStatus::Unknown;
+	uint32_t sea_state_age_s=UINT32_MAX;
+	uint32_t roll_age_s=UINT32_MAX;
 	AppValue<float> heave_m;
 	AppValue<float> roll_degrees;
 char time[6]="--:--";char lat[20]="--° --.---' -";char lon[20]="---° --.---' -";uint64_t utc_timestamp_ms=0;float latitude_degrees=0.0f,longitude_degrees=0.0f;char local_time[6]="--:--";float sog=0,depth=0,tws=0,gust=0,twa=0,twd=0,pressure=1013.2f,outside=0,humidity=0,water=0,diesel=150,fresh=150,diesel_percent=0,fresh_percent=0,rpm=0,hours=0,exhaust_temperature=0;ValueValidity depth_validity=ValueValidity::Unavailable,tws_validity=ValueValidity::Unavailable,twd_validity=ValueValidity::Unavailable;uint8_t active=0,muted=0,meteo_valid=0;bool gps=false,n2k=false,halmet=false,rpm_signal=false,position_valid=false,utc_time_valid=false,local_time_valid=false,synthetic_data=false,gust_simulated=false,alarm_status_valid=false;char halmet_fw[12]="--";};

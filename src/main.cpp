@@ -47,6 +47,33 @@ static AppValue<float> copy_app_sample(const AppValue<float> &source, uint32_t n
     return source;
 }
 
+static AppValue<float> copy_sea_state_sample(const AppValue<float> &source, uint32_t now_ms)
+{
+    const AppValue<float> sample = copy_app_sample(source, now_ms, MEDIUM_TIMEOUT_MS);
+    ValueMetadata metadata = sample.metadata();
+    switch (app_model.sea_state_status)
+    {
+    case SeaStateStatus::InputStale:
+        metadata.validity = ValueValidity::Stale;
+        break;
+    case SeaStateStatus::InvalidInput:
+        metadata.validity = ValueValidity::Invalid;
+        break;
+    case SeaStateStatus::Valid:
+    case SeaStateStatus::NotEnoughData:
+    case SeaStateStatus::Rebuilding:
+        if (app_model.sea_state_age_s == UINT32_MAX && metadata.validity == ValueValidity::Valid)
+            metadata.validity = ValueValidity::Unavailable;
+        break;
+    default:
+        metadata.validity = ValueValidity::Unknown;
+        break;
+    }
+    if (metadata.validity != sample.metadata().validity)
+        return AppValue<float>(NAN, metadata);
+    return sample;
+}
+
 static void format_coordinate(float coordinate, bool longitude, char *output, size_t output_size)
 {
     const float absolute = coordinate < 0.0f ? -coordinate : coordinate;
@@ -180,10 +207,22 @@ static void copy_app_model_to_ui()
     copy_app_value(app_model.diesel_liters, ValueUnit::Liters, ui_model.diesel, now_ms, SLOW_TIMEOUT_MS);
     copy_app_value(app_model.freshwater_percent, ValueUnit::Percent, ui_model.fresh_percent, now_ms, SLOW_TIMEOUT_MS);
     copy_app_value(app_model.freshwater_liters, ValueUnit::Liters, ui_model.fresh, now_ms, SLOW_TIMEOUT_MS);
-    ui_model.significant_wave_height_m = copy_app_sample(app_model.significant_wave_height_m, now_ms, MEDIUM_TIMEOUT_MS);
-    ui_model.wave_period_s = copy_app_sample(app_model.wave_period_s, now_ms, MEDIUM_TIMEOUT_MS);
+    ui_model.wave_height_m = copy_sea_state_sample(app_model.wave_height_m, now_ms);
+    ui_model.significant_wave_height_m = copy_sea_state_sample(app_model.significant_wave_height_m, now_ms);
+    ui_model.wave_period_s = copy_sea_state_sample(app_model.wave_period_s, now_ms);
+    ui_model.sea_state_trend = app_model.sea_state_trend;
+    ui_model.sea_state_status = app_model.sea_state_status;
+    ui_model.sea_state_age_s = app_model.sea_state_age_s;
+    ui_model.roll_age_s = app_model.roll_age_s;
     ui_model.heave_m = copy_app_sample(app_model.heave_m, now_ms, FAST_TIMEOUT_MS);
     ui_model.roll_degrees = copy_app_sample(app_model.roll_degrees, now_ms, FAST_TIMEOUT_MS);
+    if (ui_model.roll_age_s == UINT32_MAX &&
+        ui_model.roll_degrees.metadata().validity == ValueValidity::Valid)
+    {
+        ValueMetadata metadata = ui_model.roll_degrees.metadata();
+        metadata.validity = ValueValidity::Unavailable;
+        ui_model.roll_degrees = AppValue<float>(NAN, metadata);
+    }
 }
 
 void setup() {
