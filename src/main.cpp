@@ -8,6 +8,7 @@
 #include "synthetic_data_provider.h"
 #include "meteo_history.h"
 #include "data_source.h"
+#include "app_model_adapter.h"
 #include <math.h>
 #include <time.h>
 
@@ -104,6 +105,10 @@ static bool copy_app_value(const AppValue<float> &source, ValueUnit unit, float 
 static void copy_app_model_to_ui()
 {
     const uint32_t now_ms = millis();
+    if (!simulation_enabled()) {
+        adapt_real_app_model(app_model,now_ms,ui_model);
+        return;
+    }
     if (simulation_enabled())
         ui_model = Model{};
     ui_model.synthetic_data = simulation_enabled();
@@ -246,6 +251,8 @@ void setup() {
     Serial.println("Backlight init...");
     backlight_init();
     Serial.println("Backlight OK");
+    if (!simulation_enabled())
+        real_data_begin();
 
     Serial.println("LVGL lock...");
 
@@ -269,9 +276,14 @@ if (lvgl_port_lock(-1)) {
 
 void loop(){
     const uint64_t elapsed_ms = millis();
+    if (!simulation_enabled())
+        real_data_update(app_model);
     static uint64_t last_model_second = UINT64_MAX;
     const uint64_t model_second = elapsed_ms / 1000;
-    if (model_second != last_model_second) {
+    static uint32_t last_real_update = 0;
+    if ((!simulation_enabled() && uint32_t(elapsed_ms-last_real_update)>=100) ||
+        (simulation_enabled() && model_second != last_model_second)) {
+        last_real_update=elapsed_ms;
         last_model_second = model_second;
         if (simulation_enabled())
             synthetic_provider.update(elapsed_ms, app_model);

@@ -4,7 +4,18 @@
 
 Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Komplett-Neuerzeugung ohne ausdrückliche Freigabe.
 
-## Aktueller bestätigter Stand
+## Software-Freeze Modbus V2.0 (2026-11-08)
+
+- Modbus-V2.0-Master und REALDATA-Anbindung einschließlich Befehls-/Kalibrierpfaden implementiert; SIMULATION bleibt getrennt verfügbar.
+- DISPLAY: 38/38 Modbus-Tests und 15/15 Regressionstests bestanden; REALDATA `waveshare_7b` und `waveshare_7b_simulation` Build SUCCESS.
+- HALMET: 60/60 native Tests bestanden; `halmet_espidf` Build SUCCESS. Projektübergreifender V2.0-Vertragsabgleich bestanden.
+- Führender Vertrag: [HALMET DISPLAY_INTERFACE.md](../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md), FINAL V2.0. Ältere Aussagen zu DRAFT, fehlender Implementierung und GPIO32/DE-RE sind überholt; HALMET verwendet GPIO17 TX / GPIO16 RX ohne DE/RE-GPIO.
+- V2.0 ist softwarevalidiert, noch NICHT hardwarebestätigt. Reale RS485-End-to-End-Abnahme einschließlich Ausfall/Wiederkehr, Neustart, realen Sensorwerten und Kalibrier-/Persistenzverhalten steht aus.
+- Fehlende reale Quellen bleiben UNAVAILABLE: SOG, Tiefe, numerische Abgastemperatur, vollständiger Alarmbackend und fehlende Windreferenzen. Keine Ersatzwerte oder simulierte erfolgreiche Alarmquittierung.
+- Hardware-TODOs bleiben offen, insbesondere PE-Herstellerklärung, Sensorpegel/Polarität, reale Tankgeber und N2K-Quellen. PE nicht mit HALMET TTL-GND verbinden.
+- Hardwarebestätigter UI-/Backlight-Anker bleibt `0647158`; dessen TESTDATEN-Abnahme bestätigt keine reale HALMET-Datenübertragung. Dieser Freeze sichert Software, keine Hardwareabnahme.
+
+## Aktueller hardwarebestätigter Stand
 
 Maßgeblich ist der hardwarebestätigte Seegangs-/Backlight-Meilenstein vom 2026-11-07 am Ende dieser Datei. Er ersetzt insbesondere den früheren 30-s-AUTO-OFF-Teststand; ältere Meilensteine bleiben historische Nachweise.
 

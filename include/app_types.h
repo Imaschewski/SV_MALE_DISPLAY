@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <math.h>
 namespace svmale {
 enum class Alarm:uint8_t{Fire=0,Oil=1,Exhaust=2,EngineTemp=3,Bilge=4,None=255};
 enum class Page:uint8_t{Home,Charts,Weather,Tanks,Engine,Settings,System};
@@ -36,14 +37,18 @@ inline SeaStateStatus sea_state_status_from_halmet(uint16_t code){
 	default:return SeaStateStatus::Unknown;
 	}
 }
-enum class ValueSource:uint8_t{Unknown,Synthetic,UartApplication};
-enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius,Seconds};
+enum class ValueSource:uint8_t{Unknown,Synthetic,UartApplication,HalmetModbus};
+enum class LinkState:uint8_t{Unavailable,Fresh,Stale,Down};
+enum class ValueUnit:uint8_t{Unspecified,TimeOfDay,Degrees,Knots,Meters,Rpm,Hours,Percent,Liters,Hectopascals,Celsius,Seconds,Dimensionless,Ohms,Volts,Milliseconds,Minutes};
 struct ValueMetadata{
 	ValueUnit unit;
 	ValueValidity validity;
 	ValueSource source;
 	uint64_t timestamp_ms;
 	bool has_timestamp;
+	uint32_t source_age_s=UINT32_MAX;
+	LinkState link=LinkState::Unavailable;
+	ValueValidity source_validity=ValueValidity::Unknown;
 	ValueMetadata():unit(ValueUnit::Unspecified),validity(ValueValidity::Unavailable),source(ValueSource::Unknown),timestamp_ms(0),has_timestamp(false){}
 	ValueMetadata(ValueUnit value_unit,ValueValidity value_validity,ValueSource value_source,uint64_t value_timestamp_ms,bool value_has_timestamp):unit(value_unit),validity(value_validity),source(value_source),timestamp_ms(value_timestamp_ms),has_timestamp(value_has_timestamp){}
 };
@@ -52,7 +57,7 @@ class AppValue{
 public:
 	AppValue():value_{},metadata_(){}
 	AppValue(const T& value,const ValueMetadata& metadata):value_(value),metadata_(metadata){}
-	bool available()const{return metadata_.validity==ValueValidity::Valid&&metadata_.unit!=ValueUnit::Unspecified&&metadata_.source!=ValueSource::Unknown&&metadata_.has_timestamp;}
+	bool available()const{return metadata_.validity==ValueValidity::Valid&&metadata_.unit!=ValueUnit::Unspecified&&metadata_.source!=ValueSource::Unknown&&metadata_.has_timestamp&&(metadata_.source!=ValueSource::HalmetModbus||metadata_.link==LinkState::Fresh);}
 	bool try_get(T& value)const{if(!available())return false;value=value_;return true;}
 	const ValueMetadata& metadata()const{return metadata_;}
 	bool age_ms(uint64_t now_ms,uint64_t& age)const{if(!metadata_.has_timestamp||now_ms<metadata_.timestamp_ms)return false;age=now_ms-metadata_.timestamp_ms;return true;}
@@ -63,6 +68,20 @@ private:
 struct TimeOfDay{uint8_t hours;uint8_t minutes;};
 struct GeoPosition{float latitude_degrees;float longitude_degrees;};
 struct AppModel{
+	ValueSource source=ValueSource::Unknown;
+	uint32_t boot_id=0,capabilities=0;
+	uint32_t modbus_uptime_s=0,data_errors=0;
+	uint16_t communication_state=0,last_terminal_sequence=0,last_terminal_result=0;
+	bool diagnostic_valid=false;
+	uint16_t halmet_flags=0,alarm_generation=0,alarm_flags=0;
+	ValueMetadata utc_metadata,offset_metadata,n2k_metadata,alarm_metadata;
+	AppValue<float> engine_running;
+	uint32_t alarm_acknowledgeable_mask=0;
+	bool real_alarm_cached=false;
+	AppValue<float> diesel_capacity_liters,freshwater_capacity_liters;
+	uint16_t diesel_configuration_flags=0,freshwater_configuration_flags=0;
+	AppValue<float> rpm_factor,raw_rpm;
+	uint32_t rpm_revision=0;
 	uint64_t utc_timestamp_ms=0;
 	bool utc_time_valid=false;
 	uint32_t utc_received_ms=0;
@@ -107,6 +126,14 @@ struct AppModel{
 	AppValue<float> roll_degrees;
 };
 struct Model{
+	uint32_t boot_id=0,modbus_uptime_s=0,data_errors=0;
+	uint16_t communication_state=0;
+	bool diagnostic_valid=false;
+	AppValue<float> rpm_factor,raw_rpm;
+	uint32_t rpm_revision=0;
+	float diesel_capacity=NAN,fresh_capacity=NAN;
+	uint16_t diesel_configuration_flags=0,fresh_configuration_flags=0;
+	bool real_alarm_cached=false,alarm_ack_enabled=false;
 	int16_t local_utc_offset_minutes=0;
 	bool local_utc_offset_valid=false;
 	int64_t local_timestamp_ms=0;

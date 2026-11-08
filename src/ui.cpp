@@ -228,11 +228,72 @@ static double motor_hours_value();
     static lv_obj_t *graphTabs[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     static lv_obj_t *alarmBody = nullptr;
     static lv_obj_t *settingsBody = nullptr;
+    static lv_obj_t *diagnosticsL = nullptr;
+    static void diagnostics_refresh()
+    {
+        if (simulation_enabled() || !diagnosticsL) return;
+        char text[200];
+        char state[12];
+        if(m.diagnostic_valid)snprintf(state,sizeof(state),"%u",m.communication_state);
+        else snprintf(state,sizeof(state),"--");
+        snprintf(text,sizeof(text),"HALMET: %s\nNMEA 2000: %s\nGPS: %s\nV2.0 BOOT %lu / STATUS %s / DATENFEHLER %lu",
+                 m.halmet?"ONLINE":"OFFLINE",m.n2k?"ONLINE":"OFFLINE",m.gps?"VERFÜGBAR":"NICHT VERFÜGBAR",
+                 static_cast<unsigned long>(m.boot_id),state,static_cast<unsigned long>(m.data_errors));
+        lv_label_set_text(diagnosticsL,text);
+    }
     static lv_obj_t *navButtons[NAV_ITEMS] = {
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     static bool menu_open = true;
     static bool right_open = true;
     static int current_page = PAGE_HOME;
+    static int calibration_page = -1;
+    static void calibration_refresh();
+    static void calibration_clear_widgets();
+    static void calibration_leave()
+    {
+        if (!simulation_enabled() && calibration_page >= 0)
+            leave_calibration_page();
+        calibration_page = -1;
+        calibration_clear_widgets();
+    }
+    static const char *remote_command_text()
+    {
+        const auto status = command_status();
+        if (status.state==CommandState::Success || status.state==CommandState::Rejected)
+        {
+            const uint16_t code=static_cast<uint16_t>(status.code);
+            if ((calibration_page==2 && code!=0x101 && code!=0x102) ||
+                (calibration_page==3 && code!=0x103) ||
+                (calibration_page==0 && (code<0x201 || code>0x205)) ||
+                (calibration_page==1 && (code<0x301 || code>0x305)))
+                return "";
+        }
+        switch (status.state)
+        {
+        case CommandState::Preparing: return "SITZUNG WIRD GEPRÜFT";
+        case CommandState::Pending: return "HALMET: ERGEBNIS AUSSTEHEND";
+        case CommandState::ReadingBack: return "HALMET: RÜCKLESEN AUSSTEHEND";
+        case CommandState::Success: return "HALMET: BESTÄTIGT";
+        case CommandState::UnknownOutcome: return "ERGEBNIS UNBEKANNT - KEINE ÄNDERUNG";
+        case CommandState::BootChanged: return "HALMET NEUSTART - NEU PRÜFEN";
+        case CommandState::Unavailable: return "HALMET / SITZUNG NICHT VERFÜGBAR";
+        case CommandState::Rejected:
+            if(status.exception==6)return "HALMET: BUSY - NICHT ANGENOMMEN";
+            if(status.exception)return "MODBUS: BEFEHL ABGELEHNT";
+            switch (status.result)
+            {
+            case 3: return "HALMET: UNGÜLTIGER PARAMETER";
+            case 8: return "HALMET: QUELLE NICHT VERFÜGBAR";
+            case 9: return "HALMET: QUELLE VERALTET";
+            case 10: return "HALMET: MESSUNG UNGÜLTIG";
+            case 11: return "HALMET: KALIBRIERUNG UNPLAUSIBEL";
+            case 12: return "HALMET: SPEICHERFEHLER";
+            case 13: return "HALMET: KONFLIKT - NEU PRÜFEN";
+            default: return "HALMET: ABGELEHNT";
+            }
+        default: return "";
+        }
+    }
     static lv_font_t font18, font22, font24, font32, font48;
 
     int knots_to_beaufort(float knots)
@@ -443,6 +504,7 @@ static double motor_hours_value();
 
     static void clear_page(bool show_right)
     {
+        calibration_leave();
         for (int i = 0; i < 3; ++i)
             themeButtons[i] = nullptr;
         latL = nullptr;
@@ -481,6 +543,7 @@ static double motor_hours_value();
             graphTabs[i] = nullptr;
         alarmBody = nullptr;
         settingsBody = nullptr;
+        diagnosticsL = nullptr;
         lv_obj_clean(mainc);
         const int left = menu_open ? CONTENT_X : 0;
         const int right = show_right
@@ -578,11 +641,15 @@ static double motor_hours_value();
         if (!simulation_enabled())
         {
             const float liters = water ? m.fresh : m.diesel;
-            char text[24];
-            if (isfinite(liters) && liters >= 0.0f)
-                snprintf(text, sizeof(text), "%.0f l / -- l", liters);
-            else
-                snprintf(text, sizeof(text), "-- l / -- l");
+            const float capacity = water ? m.fresh_capacity : m.diesel_capacity;
+            const uint16_t flags = water ? m.fresh_configuration_flags : m.diesel_configuration_flags;
+            char text[48], amount[16], total[16];
+            if (isfinite(liters) && liters >= 0.0f) snprintf(amount,sizeof(amount),"%.0f",liters);
+            else snprintf(amount,sizeof(amount),"--");
+            if (isfinite(capacity) && capacity >= 0.0f) snprintf(total,sizeof(total),"%.0f",capacity);
+            else snprintf(total,sizeof(total),"--");
+            snprintf(text,sizeof(text),"%s l / %s l%s",amount,total,
+                     isfinite(capacity) && (flags&2) ? " *" : "");
             lv_label_set_text(t.liters, text);
             if (!isfinite(pct) || pct < 0.0f || pct > 100.0f)
             {
@@ -794,7 +861,8 @@ static double motor_hours_value();
         }
         if (motorHoursL != nullptr)
         {
-            snprintf(value_text, sizeof(value_text), "%.1f h", motor_hours_value());
+            snprintf(value_text, sizeof(value_text),
+                     !simulation_enabled() && !isfinite(m.hours) ? "-- h" : "%.1f h", motor_hours_value());
             lv_label_set_text(motorHoursL, value_text);
             lv_obj_set_style_text_color(motorHoursL, value_color, LV_PART_MAIN);
         }
@@ -2138,7 +2206,7 @@ static double motor_hours_value();
         if (alarmBody == nullptr)
             return;
         lv_obj_clean(alarmBody);
-        if (!m.alarm_status_valid || !m.active)
+        if ((!m.alarm_status_valid && !m.real_alarm_cached) || !m.active)
         {
             lv_obj_t *txt = mklabel(alarmBody,
                                     m.alarm_status_valid ? "KEINE AKTIVEN ALARME" : "ALARMSTATUS NICHT VERFÜGBAR",
@@ -2156,7 +2224,7 @@ static double motor_hours_value();
             lv_obj_t *name = mklabel(alarmBody, alarm_text(i), &lv_font_montserrat_24,
                                      acknowledged ? COLOR_MUTED : COLOR_TEXT);
             lv_obj_set_pos(name, 24, 24 + row * 64);
-            lv_obj_t *state = mklabel(alarmBody, acknowledged ? "QUITTIERT" : "AKTIV", &lv_font_montserrat_24,
+            lv_obj_t *state = mklabel(alarmBody, !m.alarm_status_valid ? "VERALTET" : acknowledged ? "QUITTIERT" : "AKTIV", &lv_font_montserrat_24,
                                       acknowledged ? COLOR_MUTED : COLOR_TEXT);
             lv_obj_set_pos(state, 640, 24 + row * 64);
             ++row;
@@ -2427,6 +2495,7 @@ static double motor_hours_value();
     // Navigation placeholders only: no calibration, values, storage or HALMET communication.
     static void service_back_cb(lv_event_t *)
     {
+        calibration_leave();
         lv_obj_clean(settingsBody);
         build_ship_tab();
     }
@@ -2446,7 +2515,7 @@ static double motor_hours_value();
 
     static double motor_hours_value()
     {
-        return motorHours;
+        return simulation_enabled() ? motorHours : m.hours;
     }
 
     static bool motor_save()
@@ -2464,6 +2533,7 @@ static double motor_hours_value();
 
     static void motor_load()
     {
+        if (!simulation_enabled()) return;
         if (motorLoaded)
             return;
         motorLoaded = true;
@@ -2479,13 +2549,15 @@ static double motor_hours_value();
         if (motorValueL == nullptr || !lv_obj_is_valid(motorValueL))
             return;
         char text[24];
-        snprintf(text, sizeof(text), "%.1f h", motorDirty ? static_cast<double>(motorEdit) : motorHours);
+        snprintf(text, sizeof(text), !simulation_enabled() && !motorDirty && !isfinite(m.hours) ? "-- h" : "%.1f h",
+                 motorDirty ? static_cast<double>(motorEdit) : motor_hours_value());
         lv_label_set_text(motorValueL, text);
     }
 
     // Counts real elapsed time only while valid RPM > 0.
     static void motor_update()
     {
+        if (!simulation_enabled()) { motor_refresh(); return; }
         motor_load();
         const uint32_t now = millis();
         const bool running = isfinite(m.rpm) && m.rpm > 0.0f;
@@ -2515,7 +2587,8 @@ static double motor_hours_value();
         if (!motorDirty)
         {
             motorDirty = true;
-            motorEdit = static_cast<float>(motorHours);
+            motorEdit = static_cast<float>(motor_hours_value());
+            if (!isfinite(motorEdit)) motorEdit=0;
         }
         motorEdit += steps[i];
         if (motorEdit < 0.0f)
@@ -2533,6 +2606,16 @@ static double motor_hours_value();
 
     static void motor_apply_cb(lv_event_t *)
     {
+        if (!simulation_enabled())
+        {
+            const float proposed=motorDirty?motorEdit:m.hours;
+            uint32_t argument=0;
+            if (encode_command_quantity(proposed,100.0,argument) &&
+                request_command(Command::Hours,argument))
+                lv_label_set_text(motorStatusL, "HALMET: ERGEBNIS AUSSTEHEND");
+            else lv_label_set_text(motorStatusL,"HALMET: BEFEHL NICHT MÖGLICH");
+            return;
+        }
         const double previous = motorHours;
         if (motorDirty)
             motorHours = motorEdit;
@@ -2552,6 +2635,7 @@ static double motor_hours_value();
     }
     static void motor_page()
     {
+        calibration_page=3;
         motor_load();
         motorDirty = false;
         lv_obj_set_pos(mklabel(settingsBody, "MOTORSTUNDEN", &lv_font_montserrat_22, COLOR_MUTED), 24, 10);
@@ -2580,6 +2664,7 @@ static double motor_hours_value();
 
     static void rpm_load()
     {
+        if (!simulation_enabled()) return;
         if (rpmLoaded)
             return;
         rpmLoaded = true;
@@ -2610,6 +2695,23 @@ static double motor_hours_value();
         if (rpmInfoL[0] == nullptr || !lv_obj_is_valid(rpmInfoL[0]))
             return;
         char text[64];
+        if (!simulation_enabled())
+        {
+            float factor=NAN,raw=NAN;
+            m.rpm_factor.try_get(factor);m.raw_rpm.try_get(raw);
+            rpmFactor=factor;rpmRaw=raw;
+            snprintf(text,sizeof(text),isfinite(raw)?"Rohdrehzahl: %.0f":"Rohdrehzahl: --",raw);
+            lv_label_set_text(rpmInfoL[0],text);
+            snprintf(text,sizeof(text),isfinite(m.rpm)?"Angezeigt: %.0f":"Angezeigt: --",m.rpm);
+            lv_label_set_text(rpmInfoL[1],text);
+            char confirmed[20];
+            if(isfinite(factor))snprintf(confirmed,sizeof(confirmed),"%.3f",factor);
+            else snprintf(confirmed,sizeof(confirmed),"--");
+            if (rpmMode==0) snprintf(text,sizeof(text),"Faktor: %s     Neu: %.3f",confirmed,rpmEditFactor);
+            else snprintf(text,sizeof(text),"Faktor: %s     Referenz: %.0f",confirmed,rpmEditRef);
+            lv_label_set_text(rpmInfoL[2],text);
+            return;
+        }
         snprintf(text, sizeof(text), "Rohdrehzahl: %.0f", rpmRaw);
         lv_label_set_text(rpmInfoL[0], text);
         snprintf(text, sizeof(text), "Angezeigt: %.0f", rpmRaw * rpmFactor);
@@ -2725,6 +2827,16 @@ static double motor_hours_value();
     }
     static void rpm_apply_cb(lv_event_t *)
     {
+        if (!simulation_enabled())
+        {
+            uint32_t argument=0;
+            bool valid=rpmMode==0 ? isfinite(rpmEditFactor)&&rpmEditFactor>0 :
+                rpmEditRef>0&&encode_command_quantity(rpmEditRef,10.0,argument);
+            if(rpmMode==0&&valid)argument=modbus_float_bits(rpmEditFactor);
+            bool submitted=valid&&request_command(rpmMode==0?Command::RpmFactor:Command::RpmReference,argument);
+            lv_label_set_text(rpmStatusL,submitted?"HALMET: ERGEBNIS AUSSTEHEND":"HALMET: BEFEHL NICHT MÖGLICH");
+            return;
+        }
         bool valid = true;
         const float f = rpm_pending_factor(valid);
         const char *msg = "GESPEICHERT";
@@ -2780,10 +2892,18 @@ static double motor_hours_value();
 
     static void rpm_open()
     {
+        calibration_page=2;
+        set_calibration_pages(false,true);
         rpm_load();
+        if (!simulation_enabled())
+        {
+            float factor=NAN;
+            rpmFactor=m.rpm_factor.try_get(factor)?factor:NAN;
+        }
         rpmMode = 0;
-        rpmEditFactor = rpmFactor;
-        rpmEditRef = static_cast<float>(static_cast<int>(rpmRaw * rpmFactor + 0.5f));
+        rpmEditFactor = simulation_enabled()?rpmFactor:(isfinite(rpmFactor)?rpmFactor:0.0f);
+        rpmEditRef = simulation_enabled()?static_cast<float>(static_cast<int>(rpmRaw*rpmFactor+0.5f)):
+                     (isfinite(m.rpm)?m.rpm:0.0f);
         rpmDlg = nullptr;
         rpmDlgTa = nullptr;
         rpm_page();
@@ -2876,6 +2996,20 @@ static double motor_hours_value();
     }
 
     static void wt_page();
+    static bool real_tank_page=false;
+    static uint16_t real_tank_target=4;
+    static lv_obj_t *realTankStatusL=nullptr;
+
+    static void remote_tank_command(uint16_t action)
+    {
+        const auto tank=tank_metadata();
+        const uint32_t argument=action==1 ? static_cast<uint32_t>(wtCap)*100 : tank.id;
+        const auto code=static_cast<Command>((real_tank_target==3?0x200:0x300)+action);
+        if (!request_command(code,argument) && realTankStatusL && lv_obj_is_valid(realTankStatusL))
+            lv_label_set_text(realTankStatusL,"HALMET: BEFEHL NICHT MÖGLICH");
+    }
+    static void remote_tank_begin_cb(lv_event_t *) { remote_tank_command(1); }
+    static void remote_tank_page();
 
     static void wt_rebuild()
     {
@@ -2962,6 +3096,7 @@ static double motor_hours_value();
 
     static void wt_capture_cb(lv_event_t *)
     {
+        if (!simulation_enabled()) { remote_tank_command(2); return; }
         if (wtStep > 3 || wtCap < 80)
             return;
         float raw = 0.0f;
@@ -2981,6 +3116,7 @@ static double motor_hours_value();
 
     static void wt_repeat_cb(lv_event_t *)
     {
+        if (!simulation_enabled()) { remote_tank_command(3); return; }
         if (wtStep > 0)
             --wtStep;
         wtMsg = nullptr;
@@ -2989,6 +3125,7 @@ static double motor_hours_value();
 
     static void wt_save_cb(lv_event_t *)
     {
+        if (!simulation_enabled()) { remote_tank_command(4); return; }
         if (wtStep == 4 && wt_plausible(wtRaw))
         {
             wtCal.valid = true;
@@ -3017,6 +3154,7 @@ static double motor_hours_value();
 
     static void wt_page()
     {
+        if (!simulation_enabled()) { remote_tank_page(); return; }
         static const char *names[4] = {"VOLL", "- 40 l", "- 80 l", "LEER"};
         static const char *captureText[4] = {"VOLL", "ENTNOMMEN", "ENTNOMMEN", "LEER"};
         static const char *instruction[4] = {
@@ -3082,6 +3220,9 @@ static double motor_hours_value();
 
     static void wt_open()
     {
+        calibration_page=real_tank_target==3?0:1;
+        real_tank_page=!simulation_enabled();
+        set_calibration_pages(true,false);
         wtStep = 0;
         wtMsg = nullptr;
         wtDlg = nullptr;
@@ -3089,10 +3230,106 @@ static double motor_hours_value();
         wt_page();
     }
 
+    static void remote_tank_page()
+    {
+        const auto t=tank_metadata();
+        const bool staging=t.valid&&t.target==real_tank_target&&t.id&&t.state!=0&&t.state!=4&&t.state!=6;
+        const auto result=command_status();
+        const bool pending=result.state==CommandState::Preparing||result.state==CommandState::Pending||
+            result.state==CommandState::ReadingBack||result.state==CommandState::UnknownOutcome;
+        const char *names[4]={"VOLL","C-40","C-80","LEER"};
+        const char *instructions[4]={"Tank vollständig füllen. Anschließend VOLL bestätigen.",
+            "Exakt 40 Liter entnehmen. Anschließend bestätigen.",
+            "Weitere exakt 40 Liter entnehmen. Anschließend bestätigen.",
+            "Tank vollständig leeren. Anschließend LEER bestätigen."};
+        char text[128];
+        lv_obj_set_pos(mklabel(settingsBody,real_tank_target==3?"DIESELTANK":"WASSERTANK",
+                              &lv_font_montserrat_22,COLOR_MUTED),24,6);
+        snprintf(text,sizeof(text),"Tankkapazität: %.0f l",staging?t.capacity:float(wtCap));
+        auto cap=mkbutton(settingsBody,text,24,36,380,54,wt_cap_cb);
+        if(staging||pending)lv_obj_add_state(cap,LV_STATE_DISABLED);
+        for(int i=0;i<4;++i)
+        {
+            const bool captured=staging&&(t.mask&(1<<i));
+            float liters=i==3?0:(staging?t.capacity:wtCap)-40*i;
+            if(captured)snprintf(text,sizeof(text),"%s%d  %s   %.0f l   Rohwert %.3f %s",
+                t.next==i?"> ":"  ",i+1,names[i],liters,t.points[i],t.unit==1?"Ohm":"V");
+            else snprintf(text,sizeof(text),"%s%d  %s   %.0f l   ---",staging&&t.next==i?"> ":"  ",i+1,names[i],liters);
+            lv_obj_set_pos(mklabel(settingsBody,text,&lv_font_montserrat_22,captured?COLOR_TEXT:COLOR_MUTED),
+                           24,100+i*30);
+        }
+        const char *instruction=!staging?"HALMET-Assistent starten (Kapazität > 80 l).":
+            t.state==2?"HALMET: bereit zum Speichern":t.state==5?"HALMET: Fehler - letzten Punkt wiederholen":
+            t.next<4?instructions[t.next]:"HALMET: vier Punkte aufgenommen";
+        lv_obj_set_pos(mklabel(settingsBody,instruction,&lv_font_montserrat_22),24,228);
+        realTankStatusL=mklabel(settingsBody,remote_command_text(),&lv_font_montserrat_18);
+        lv_obj_set_pos(realTankStatusL,24,262);
+        lv_obj_t *action=nullptr;
+        if(!staging)action=mkbutton(settingsBody,"BEGIN",24,300,300,54,remote_tank_begin_cb);
+        else if(t.state==2||t.state==5&&t.mask==15)action=mkbutton(settingsBody,"KALIBRIERUNG SPEICHERN",24,300,300,54,wt_save_cb);
+        else if(t.state==1&&t.next<4)action=mkbutton(settingsBody,t.next==0?"VOLL":t.next==3?"LEER":"ENTNOMMEN",24,300,300,54,wt_capture_cb);
+        if(action&&(pending||(!staging&&wtCap<=80)))lv_obj_add_state(action,LV_STATE_DISABLED);
+        if(staging&&t.mask)
+        {
+            auto repeat=mkbutton(settingsBody,"PUNKT WIEDERHOLEN",340,300,220,54,wt_repeat_cb);
+            if(pending)lv_obj_add_state(repeat,LV_STATE_DISABLED);
+        }
+        mkbutton(settingsBody,staging?"ABBRECHEN":"ZURÜCK",576,300,220,54,wt_back_cb);
+    }
+    static void calibration_refresh()
+    {
+        if(simulation_enabled()||calibration_page<0)return;
+        const auto status=command_status();
+        if(calibration_page==2 && rpmStatusL && lv_obj_is_valid(rpmStatusL))
+            lv_label_set_text(rpmStatusL,remote_command_text());
+        if(calibration_page==3 && motorStatusL && lv_obj_is_valid(motorStatusL))
+        {
+            lv_label_set_text(motorStatusL,remote_command_text());
+            if(status.code==Command::Hours&&status.state==CommandState::Success)motorDirty=false;
+            motor_refresh();
+        }
+        if(calibration_page<=1&&real_tank_page)
+        {
+            const auto t=tank_metadata();
+            if (realTankStatusL && lv_obj_is_valid(realTankStatusL))
+            {
+                char live[128];
+                float raw;
+                if (t.valid && t.raw.try_get(raw))
+                    snprintf(live,sizeof(live),"%s  RAW %.3f %s",remote_command_text(),raw,
+                             t.unit==1?"Ohm":"V");
+                else
+                    snprintf(live,sizeof(live),"%s  RAW -- (%s)",remote_command_text(),
+                             t.valid?environment_quality_text(t.raw.metadata().validity):"veraltet / unbekannt");
+                lv_label_set_text(realTankStatusL,live);
+            }
+            static uint32_t last_id=UINT32_MAX,last_rev=UINT32_MAX;
+            static uint16_t last_mask=UINT16_MAX,last_state=UINT16_MAX,last_next=UINT16_MAX;
+            static bool last_valid=false;
+            static CommandState last_command=CommandState::Unavailable;
+            if(t.id!=last_id||t.revision!=last_rev||t.mask!=last_mask||t.state!=last_state||
+               t.next!=last_next||t.valid!=last_valid||status.state!=last_command)
+            {
+                last_id=t.id;last_rev=t.revision;last_mask=t.mask;last_state=t.state;last_next=t.next;
+                last_valid=t.valid;last_command=status.state;
+                if(!wtDlg||!lv_obj_is_valid(wtDlg))wt_rebuild();
+            }
+        }
+    }
+    static void calibration_clear_widgets()
+    {
+        motorValueL=nullptr;motorStatusL=nullptr;
+        for(auto &label:rpmInfoL)label=nullptr;
+        rpmStatusL=nullptr;rpmDlg=nullptr;rpmDlgTa=nullptr;
+        wtDlg=nullptr;wtDlgTa=nullptr;realTankStatusL=nullptr;
+        real_tank_page=false;
+    }
+
     static void service_open_cb(lv_event_t *event)
     {
         static const char *titles[4] = {"DIESELTANK", "WASSERTANK", "DREHZAHL", "MOTORSTUNDEN"};
         const int i = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+        calibration_leave();
         lv_obj_clean(settingsBody);
         if (i == 3)
         {
@@ -3104,8 +3341,9 @@ static double motor_hours_value();
             rpm_open();
             return;
         }
-        if (i == 1)
+        if (i == 1 || (!simulation_enabled() && i == 0))
         {
+            real_tank_target=i==0?3:4;
             wt_open();
             return;
         }
@@ -3121,6 +3359,8 @@ static double motor_hours_value();
         for (int i = 0; i < 4; ++i)
             mkbutton(settingsBody, names[i], 24 + (i % 2) * 404, 56 + (i / 2) * 104, 380, 80, service_open_cb, i);
     }    static void settings_tab(lv_event_t *event)    {
+        calibration_leave();
+        diagnosticsL=nullptr;
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
         update_settings_tab_selection(selected);
         const char *content[] = {
@@ -3144,8 +3384,10 @@ static double motor_hours_value();
             return;
         }
         lv_obj_t *txt = mklabel(settingsBody, content[selected], &lv_font_montserrat_22);
+        diagnosticsL=txt;
         lv_obj_set_style_text_line_space(txt, 12, LV_PART_MAIN);
         lv_obj_set_pos(txt, 24, 24);
+        diagnostics_refresh();
     }
 
     static void show_settings()
@@ -3356,6 +3598,7 @@ static double motor_hours_value();
 
     static void ack(lv_event_t *)
     {
+        if (!simulation_enabled() && !m.alarm_ack_enabled) return;
         Serial.println("ALARM ACK BUTTON");
         const AlarmAckRequestResult result = request_alarm_acknowledgement(m.active);
         if (result == AlarmAckRequestResult::TransportUnavailable)
@@ -3381,18 +3624,21 @@ static double motor_hours_value();
     static void alarm_refresh()
     {
         const bool valid = m.alarm_status_valid;
-        const uint8_t active = valid ? m.active : 0;
+        const uint8_t active = valid || m.real_alarm_cached ? m.active : 0;
         const uint8_t unacknowledged = active & static_cast<uint8_t>(~m.muted);
         backlight_alarm(unacknowledged != 0);
 
         // Rebuild overlay and active list only on state change so touches are not destroyed every second.
         static bool known = false;
         static bool last_valid = false;
+        static bool last_ack_enabled = false;
         static uint8_t last_active = 0, last_muted = 0;
-        if (known && valid == last_valid && active == last_active && m.muted == last_muted)
+        if (known && valid == last_valid && active == last_active && m.muted == last_muted &&
+            m.alarm_ack_enabled == last_ack_enabled)
             return;
         known = true;
         last_valid = valid;
+        last_ack_enabled = m.alarm_ack_enabled;
         last_active = active;
         last_muted = m.muted;
 
@@ -3430,7 +3676,8 @@ static double motor_hours_value();
             lv_obj_t *extra = mklabel(alarmc, more_text, &lv_font_montserrat_32);
             lv_obj_align(extra, LV_ALIGN_CENTER, 0, 80);
         }
-        mkbutton(alarmc, "HORN QUITTIEREN", 260, 420, 504, 100, ack);
+        auto button=mkbutton(alarmc, valid?"HORN QUITTIEREN":"VERALTET - QUITTIERUNG GESPERRT", 260, 420, 504, 100, ack);
+        if (!simulation_enabled() && !m.alarm_ack_enabled) lv_obj_add_state(button,LV_STATE_DISABLED);
         theme_locked_day = false;
     }
 
@@ -3459,14 +3706,19 @@ static double motor_hours_value();
     void ui_set_model(const Model &value)
     {
         m = value;
-        rpm_load();
-        rpmRaw = m.rpm;
-        m.rpm = rpmRaw * rpmFactor;
+        if (simulation_enabled())
+        {
+            rpm_load();
+            rpmRaw = m.rpm;
+            m.rpm = rpmRaw * rpmFactor;
+        }
         motor_update();
         rpm_refresh();
+        calibration_refresh();
         update_status_indicators();
         update_time_display();
         update_page_values();
+        diagnostics_refresh();
         graph_refresh();
         weather_refresh();
 
