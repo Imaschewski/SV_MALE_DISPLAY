@@ -1,6 +1,30 @@
-# SV Malé Display-Projekt 1.0.0
+# SV Malé Display-Projekt
 
 Zielhardware: Waveshare ESP32-S3-Touch-LCD-7B, Touch, 1024×600.
+
+## Firmwareversion
+
+Einzige führende Firmwareversion: [VERSION](VERSION). Builds übernehmen diese
+unverändert und erzeugen MAJOR/MINOR/PATCH, Versionsstring sowie den eigenen
+7-stelligen Git-Hash mit `-dirty` bei lokalen Änderungen. Ohne Git wird mit
+Warnung `unknown` verwendet. Die Buildkennung ist keine Firmwareversion.
+
+Bewusster Versionssprung im jeweiligen Repository:
+`python -B scripts\firmware_version.py patch`, entsprechend `minor` oder `major`.
+PATCH: kompatibler Fix; MINOR: neue kompatible Funktion (PATCH wird null);
+MAJOR: inkompatibler Meilenstein (MINOR und PATCH werden null).
+Komponenten liegen wegen des numerischen Metadatenformats bei 0–65535.
+Normale Builds erhöhen nichts; das Skript erzeugt keine Commits oder Tags.
+
+SETUP → DIAGNOSE trennt lokale DISPLAY-Version, echte HALMET-Firmware,
+Modbus-Protokoll und HALMET-Boot-ID. Bei Linkausfall, fehlenden oder ungültigen
+Versionsmetadaten und im SIMULATION-Build ist HALMET-Firmware/Build
+„nicht verfügbar“. Ältere HALMET-Firmware ohne optionalen Versionsblock bleibt
+kommunikationsfähig. Der einzige Registervertrag bleibt das unten verlinkte
+HALMET-Dokument.
+
+Versionstests: `python -B test\test_firmware_version.py` und
+`platformio test -e native_modbus` (w64devkit im PATH).
 
 ## Installation
 1. ZIP entpacken, z. B. nach `C:\SV_Male_Display`.

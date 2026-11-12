@@ -67,8 +67,15 @@ private:
 };
 struct TimeOfDay{uint8_t hours;uint8_t minutes;};
 struct GeoPosition{float latitude_degrees;float longitude_degrees;};
+struct FirmwareMetadata{
+	uint16_t major=0,minor=0,patch=0;
+	uint32_t git_hash=0;
+	bool git_known=false,dirty=false,available=false;
+};
 struct AppModel{
 	ValueSource source=ValueSource::Unknown;
+	FirmwareMetadata firmware;
+	uint16_t protocol_major=0,protocol_minor=0;
 	uint32_t boot_id=0,capabilities=0;
 	uint32_t modbus_uptime_s=0,data_errors=0;
 	uint16_t communication_state=0,last_terminal_sequence=0,last_terminal_result=0;
@@ -126,6 +133,8 @@ struct AppModel{
 	AppValue<float> roll_degrees;
 };
 struct Model{
+	FirmwareMetadata firmware;
+	uint16_t protocol_major=0,protocol_minor=0;
 	uint32_t boot_id=0,modbus_uptime_s=0,data_errors=0;
 	uint16_t communication_state=0;
 	bool diagnostic_valid=false;

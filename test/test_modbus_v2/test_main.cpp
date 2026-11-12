@@ -3,6 +3,7 @@
 #include "app_model_adapter.h"
 #include "meteo_history.h"
 #include "modbus_transport.h"
+#include "firmware_diagnostics.h"
 #include <cstring>
 #include <cmath>
 using namespace svmale;
@@ -20,6 +21,7 @@ static ModbusResponse response(const ModbusRequest&r){
  ModbusResponse a;a.token=r.token;a.epoch=r.epoch;a.count=r.count;
  if(r.address==0){a.words[0]=2;a.words[2]=17;a.words[5]=7;put(a.words+6,0xfffff);a.words[8]=2;put(a.words+10,UINT32_MAX);}
  if(r.function==4&&r.address==0x100)put(a.words,7);
+ if(r.function==4&&r.address==0xd0){a.words[0]=4;a.words[1]=5;a.words[2]=6;put(a.words+3,0x04ef8adb);a.words[5]=3;}
  return a;
 }
 static ModbusRequest next(ModbusClient&c,uint32_t&now){
@@ -126,12 +128,12 @@ void sea_status_and_history(){
  w[4]=90;TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Sea,w,14,300,m,t));adapt_real_app_model(m,300,ui);TEST_ASSERT_FALSE(ui.wave_height_m.available());
 }
 void scheduler_all_blocks_and_no_overlap(){
- ModbusClient c;c.begin(0,persist);c.assistants(true,true);uint32_t now=0;bool seen[16]={};
- for(int i=0;i<16;++i){auto r=next(c,now);ModbusRequest ignored;TEST_ASSERT_FALSE(c.next(now,ignored));
-  bool found=false;for(int b=0;b<16;++b)if(MODBUS_POLLS[b].address==r.address){TEST_ASSERT_EQUAL(MODBUS_POLLS[b].count,r.count);seen[b]=true;found=true;}
+ ModbusClient c;c.begin(0,persist);c.assistants(true,true);uint32_t now=0;bool seen[unsigned(PollBlock::Count)]={};
+ for(unsigned i=0;i<unsigned(PollBlock::Count);++i){auto r=next(c,now);ModbusRequest ignored;TEST_ASSERT_FALSE(c.next(now,ignored));
+  bool found=false;for(unsigned b=0;b<unsigned(PollBlock::Count);++b)if(MODBUS_POLLS[b].address==r.address){TEST_ASSERT_EQUAL(MODBUS_POLLS[b].count,r.count);seen[b]=true;found=true;}
   TEST_ASSERT_TRUE(found);c.complete(now,response(r));
  }
- for(int i=0;i<16;++i)if(i!=13)TEST_ASSERT_TRUE(seen[i]);
+ for(unsigned i=0;i<unsigned(PollBlock::Count);++i)if(i!=13)TEST_ASSERT_TRUE(seen[i]);
  TEST_ASSERT_FALSE(seen[13]);
  TEST_ASSERT_EQUAL(14,MODBUS_POLLS[10].count);TEST_ASSERT_EQUAL(500,MODBUS_POLLS[10].interval);
 }
@@ -406,7 +408,7 @@ static void drain_polls(ModbusClient& c,uint32_t now,bool* seen=nullptr,uint32_t
  while(c.next(now,r)){
   TEST_ASSERT_LESS_THAN(64,++count);TEST_ASSERT_EQUAL(4,r.function);
   bool found=false;
-  for(unsigned b=0;b<16;++b)if(r.address==MODBUS_POLLS[b].address){
+  for(unsigned b=0;b<unsigned(PollBlock::Count);++b)if(r.address==MODBUS_POLLS[b].address){
    found=true;if(seen)seen[b]=true;break;
   }
   TEST_ASSERT_TRUE(found);
@@ -417,12 +419,12 @@ static void drain_polls(ModbusClient& c,uint32_t now,bool* seen=nullptr,uint32_t
  }
 }
 static void assert_all_poll_blocks(const bool* seen){
- for(unsigned b=0;b<16;++b)if(b!=13)TEST_ASSERT_TRUE(seen[b]);
+ for(unsigned b=0;b<unsigned(PollBlock::Count);++b)if(b!=13)TEST_ASSERT_TRUE(seen[b]);
 }
 void long_uptime_initial_and_capability_refresh(){
  const uint32_t starts[]={0x80000010u,UINT32_MAX-20};
  for(uint32_t now:starts){
-  ModbusClient c;c.begin(0,persist);c.assistants(true,true);bool seen[16]={};
+  ModbusClient c;c.begin(0,persist);c.assistants(true,true);bool seen[unsigned(PollBlock::Count)]={};
   drain_polls(c,now,seen);assert_all_poll_blocks(seen);
   ModbusRequest r;TEST_ASSERT_FALSE(c.next(now,r));
   TEST_ASSERT_TRUE(c.submit(Command::Nop));TEST_ASSERT_TRUE(c.next(now,r));TEST_ASSERT_EQUAL(0,r.address);
@@ -446,7 +448,7 @@ void long_uptime_command_result_and_readback_refresh(){
   TEST_ASSERT_EQUAL(1,write.words[0]);c.complete(now,response(write));
   TEST_ASSERT_TRUE(c.next(now,q));TEST_ASSERT_EQUAL(0x100,q.address);
   c.complete(now,terminal(write,q,1,12345));TEST_ASSERT_EQUAL(int(CommandState::ReadingBack),int(c.command().state));
-  bool seen[16]={};drain_polls(c,now,seen,0xfffff,7,12345);assert_all_poll_blocks(seen);
+  bool seen[unsigned(PollBlock::Count)]={};drain_polls(c,now,seen,0xfffff,7,12345);assert_all_poll_blocks(seen);
   TEST_ASSERT_EQUAL(int(CommandState::Success),int(c.command().state));
   TEST_ASSERT_TRUE(c.submit(Command::Nop));
   for(unsigned i=0;i<3;++i){TEST_ASSERT_TRUE(c.next(now,q));c.complete(now,response(q));}
@@ -460,8 +462,8 @@ void wrapped_future_zero_poll_intervals_wait(){
  ModbusClient c;c.begin(0,persist);c.assistants(true,true);
  const uint32_t start=UINT32_MAX-499;drain_polls(c,start);
  ModbusRequest r;TEST_ASSERT_FALSE(c.next(start,r));TEST_ASSERT_FALSE(c.next(UINT32_MAX,r));
- bool seen[16]={};drain_polls(c,0,seen);
- for(unsigned b=0;b<16;++b)TEST_ASSERT_EQUAL(MODBUS_POLLS[b].interval==500,seen[b]);
+ bool seen[unsigned(PollBlock::Count)]={};drain_polls(c,0,seen);
+ for(unsigned b=0;b<unsigned(PollBlock::Count);++b)TEST_ASSERT_EQUAL(MODBUS_POLLS[b].interval==500,seen[b]);
  TEST_ASSERT_FALSE(c.next(499,r));TEST_ASSERT_TRUE(c.next(500,r));
 }
 void wrapped_future_zero_result_interval_wait(){
@@ -488,7 +490,7 @@ void long_uptime_recovery_and_boot_refresh(){
   TEST_ASSERT_EQUAL(int(LinkState::Down),int(c.link()));TEST_ASSERT_FALSE(c.next(now+999,r));
   now+=1000;TEST_ASSERT_TRUE(c.next(now,r));TEST_ASSERT_EQUAL(0x93,r.address);
   c.complete(now,response(r));TEST_ASSERT_TRUE(c.next(now,r));TEST_ASSERT_EQUAL(0,r.address);
-  c.complete(now,response(r));bool seen[16]={};seen[0]=true;
+  c.complete(now,response(r));bool seen[unsigned(PollBlock::Count)]={};seen[0]=true;
   drain_polls(c,now,seen);assert_all_poll_blocks(seen);TEST_ASSERT_TRUE(c.model().engine_rpm.available());
   now+=5000;r=seek(c,0,now);auto changed=response(r);put(changed.words+4,8);c.complete(now,changed);
   memset(seen,0,sizeof(seen));drain_polls(c,now,seen,0xfffff,8);assert_all_poll_blocks(seen);
@@ -588,8 +590,67 @@ void uncertain_open_retry_busy_stays_unknown(){
  c.complete(now,response(write));query=seek(c,0x100,now);c.complete(now,terminal(write,query,0));
  TEST_ASSERT_EQUAL(int(CommandState::Success),int(c.command().state));TEST_ASSERT_EQUAL(0,c.command().exception);
 }
+void independent_firmware_protocol_boot_and_local_build(){
+ ModbusClient c;c.begin(0,persist);uint32_t now=0;
+ auto remote=seek(c,0xd0,now);c.complete(now,response(remote));
+ Model ui;adapt_real_app_model(c.model(),now,ui);char text[400];
+ format_firmware_diagnostics(ui,text,sizeof(text));
+ TEST_ASSERT_NOT_NULL(strstr(text,"DISPLAY\nFirmware " FIRMWARE_VERSION_STRING "\nBuild " FIRMWARE_BUILD_ID));
+ TEST_ASSERT_NOT_NULL(strstr(text,"HALMET\nFirmware 4.5.6\nBuild 4ef8adb-dirty"));
+ TEST_ASSERT_NOT_NULL(strstr(text,"Protokoll: Modbus V2.0\nBoot-ID 7"));
+ TEST_ASSERT_EQUAL(4,ui.firmware.major);TEST_ASSERT_EQUAL(2,ui.protocol_major);TEST_ASSERT_EQUAL(7,ui.boot_id);
+}
+void firmware_unknown_hash_and_invalid_metadata(){
+ AppModel m;TankMetadata t;uint16_t w[6]={65535,2,3,0,0,0};
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));
+ TEST_ASSERT_TRUE(m.firmware.available);TEST_ASSERT_FALSE(m.firmware.git_known);
+ Model ui;ui.halmet=true;ui.firmware=m.firmware;char text[400];
+ format_firmware_diagnostics(ui,text,sizeof(text));TEST_ASSERT_NOT_NULL(strstr(text,"Firmware 65535.2.3\nBuild unknown"));
+ w[5]=4;TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));TEST_ASSERT_FALSE(m.firmware.available);
+ w[5]=1;w[3]=0x1000;TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));
+ w[3]=0;w[4]=1;w[5]=0;TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));
+ w[4]=0;w[5]=2;TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));
+ w[5]=1;TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Firmware,w,6,0,m,t));
+ ui.firmware=m.firmware;format_firmware_diagnostics(ui,text,sizeof(text));
+ TEST_ASSERT_NOT_NULL(strstr(text,"Build 0000000"));
+ TEST_ASSERT_FALSE(decode_modbus_block(PollBlock::Firmware,w,5,0,m,t));TEST_ASSERT_FALSE(m.firmware.available);
+}
+void firmware_unavailable_on_failure_reboot_and_simulation(){
+ ModbusClient c;c.begin(0,persist);uint32_t now=0;drain_polls(c,now);
+ TEST_ASSERT_TRUE(c.model().firmware.available);
+ now+=5000;auto fw=seek(c,0xd0,now);auto failed=response(fw);failed.error=ResponseError::Exception;failed.exception=4;
+ c.complete(now,failed);TEST_ASSERT_FALSE(c.model().firmware.available);
+ now+=5000;fw=seek(c,0xd0,now);c.complete(now,response(fw));TEST_ASSERT_TRUE(c.model().firmware.available);
+ auto meta=seek(c,0,now);auto rebooted=response(meta);put(rebooted.words+4,8);c.complete(now,rebooted);
+ TEST_ASSERT_FALSE(c.model().firmware.available);
+ drain_polls(c,now,nullptr,0xfffff,8);TEST_ASSERT_TRUE(c.model().firmware.available);
+ c.transport_unavailable();Model ui;adapt_real_app_model(c.model(),now,ui);char text[400];
+ format_firmware_diagnostics(ui,text,sizeof(text));
+ TEST_ASSERT_NOT_NULL(strstr(text,"HALMET\nFirmware nicht verfügbar\nBuild nicht verfügbar"));
+ TEST_ASSERT_NOT_NULL(strstr(text,"Boot-ID nicht verfügbar"));
+ ui.halmet=true;ui.firmware.available=true;ui.synthetic_data=true;
+ format_firmware_diagnostics(ui,text,sizeof(text));
+ TEST_ASSERT_NOT_NULL(strstr(text,"HALMET\nFirmware nicht verfügbar\nBuild nicht verfügbar"));
+}
+void optional_firmware_legacy_exception_and_rediscovery(){
+ ModbusClient c;errors=0;c.begin(0,persist,report_error);uint32_t now=0;
+ auto fw=seek(c,0xd0,now);const uint32_t previous_errors=c.data_errors();
+ auto legacy=response(fw);legacy.error=ResponseError::Exception;legacy.exception=2;c.complete(now,legacy);
+ TEST_ASSERT_EQUAL(1,errors);TEST_ASSERT_EQUAL(previous_errors,c.data_errors());
+ TEST_ASSERT_FALSE(c.model().firmware.available);TEST_ASSERT_EQUAL(int(LinkState::Fresh),int(c.link()));
+ for(unsigned i=0;i<20;++i){auto r=next(c,now);TEST_ASSERT_NOT_EQUAL(0xd0,r.address);c.complete(now,response(r));now+=1000;}
+ auto write=accept_open(c,now,Command::Hours,0);c.complete(now,response(write));
+ auto query=seek(c,0x100,now);c.complete(now,terminal(write,query,1,0));
+ for(unsigned i=0;i<20;++i){auto r=next(c,now);TEST_ASSERT_NOT_EQUAL(0xd0,r.address);c.complete(now,response(r));now+=1000;}
+ auto meta=seek(c,0,now);auto rebooted=response(meta);put(rebooted.words+4,8);c.complete(now,rebooted);
+ fw=seek(c,0xd0,now);c.complete(now,response(fw));TEST_ASSERT_TRUE(c.model().firmware.available);
+ c.transport_unavailable();now+=1000;auto probe=next(c,now);TEST_ASSERT_EQUAL(0x93,probe.address);c.complete(now,response(probe));
+ fw=seek(c,0xd0,now);c.complete(now,response(fw));TEST_ASSERT_TRUE(c.model().firmware.available);
+}
 int main(){
  UNITY_BEGIN();
+ RUN_TEST(independent_firmware_protocol_boot_and_local_build);RUN_TEST(firmware_unknown_hash_and_invalid_metadata);
+ RUN_TEST(firmware_unavailable_on_failure_reboot_and_simulation);RUN_TEST(optional_firmware_legacy_exception_and_rediscovery);
  RUN_TEST(words_and_ages);RUN_TEST(decoder_quality_and_zero);RUN_TEST(navigation_signed_and_utc);
  RUN_TEST(tanks_environment_wind_and_float);RUN_TEST(sea_status_and_history);
  RUN_TEST(scheduler_all_blocks_and_no_overlap);RUN_TEST(retry_and_link_down_recovery);

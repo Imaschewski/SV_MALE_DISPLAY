@@ -3,12 +3,12 @@
 #include <cstring>
 #include <algorithm>
 namespace svmale {
-const PollDefinition MODBUS_POLLS[16]={
+const PollDefinition MODBUS_POLLS[unsigned(PollBlock::Count)]={
  {0,12,5000,0},{0x10,11,1000,(1u<<4)|(1u<<6)},{0x20,11,5000,1u<<5},
  {0x30,9,500,1},{0x40,9,5000,2},{0x50,15,5000,4},{0x60,15,5000,8},
  {0x70,11,500,1u<<15},{0x80,16,1000,0x780},{0x90,5,5000,0},
  {0xa0,14,500,(1u<<13)|(1u<<14)},{0xb0,12,1000,1u<<11},{0xc0,5,1000,1u<<12},
- {0x100,14,100,0},{0x200,28,500,0},{0x230,12,500,0}};
+ {0x100,14,100,0},{0x200,28,500,0},{0x230,12,500,0},{0xd0,6,5000,0}};
 uint32_t modbus_u32(const uint16_t*w){return(uint32_t(w[0])<<16)|w[1];}
 uint64_t modbus_u64(const uint16_t*w){return(uint64_t(modbus_u32(w))<<32)|modbus_u32(w+2);}
 float modbus_float(const uint16_t*w){uint32_t b=modbus_u32(w);float v;memcpy(&v,&b,4);return v;}
@@ -47,10 +47,12 @@ AppValue<float> u32(const uint16_t*w,ValueUnit unit,float scale,uint32_t now,boo
 bool available(const AppValue<float>&v){return v.available();}
 }
 bool decode_modbus_block(PollBlock block,const uint16_t*w,size_t n,uint32_t now,AppModel&m,TankMetadata&t){
+ if(block==PollBlock::Firmware)m.firmware={};
  if(n!=MODBUS_POLLS[unsigned(block)].count)return false;
  bool ok=true;m.source=ValueSource::HalmetModbus;
  switch(block){
  case PollBlock::Metadata:{
+  m.protocol_major=w[0];m.protocol_minor=w[1];
   m.boot_id=modbus_u32(w+4);m.capabilities=modbus_u32(w+6);m.halmet_flags=w[2];
   m.halmet_status_valid=w[0]==2&&w[1]==0&&w[3]==0&&!(w[2]&~0x8019)&&!(m.capabilities&~0xfffffu);
   m.halmet_status_received_ms=now;
@@ -64,6 +66,12 @@ bool decode_modbus_block(PollBlock block,const uint16_t*w,size_t n,uint32_t now,
   m.n2k_metadata.source_validity=measurement_quality_from_halmet(w[9]);
   if(w[8]>2||w[9]>3||(w[9]==0&&!activity_age))m.n2k_metadata.validity=ValueValidity::Invalid;
   ok=m.halmet_status_valid&&w[8]<=2&&w[9]<=3&&(w[9]!=0||activity_age);break;}
+ case PollBlock::Firmware:
+  m.firmware.major=w[0];m.firmware.minor=w[1];m.firmware.patch=w[2];
+  m.firmware.git_hash=modbus_u32(w+3);m.firmware.git_known=w[5]&1;m.firmware.dirty=w[5]&2;
+  ok=!(w[5]&~3)&&m.firmware.git_hash<=0x0fffffffu&&
+   (m.firmware.git_known||(!m.firmware.git_hash&&!m.firmware.dirty));
+  m.firmware.available=ok;break;
  case PollBlock::Navigation:{
   int32_t lat=int32_t(modbus_u32(w)),lon=int32_t(modbus_u32(w+2));
   ValueMetadata md(ValueUnit::Degrees,measurement_quality_from_halmet(w[4]),ValueSource::HalmetModbus,now,true);
@@ -173,6 +181,7 @@ void ModbusClient::stale_all(){
  for(auto&p:polls_){p.link=LinkState::Stale;p.due_now=true;p.absent=false;}
  model_.halmet_status_valid=model_.n2k_status_valid=model_.utc_time_valid=model_.local_utc_offset_valid=model_.alarm_status_valid=false;
  tank_.valid=false;
+ model_.firmware.available=false;
 }
 void ModbusClient::observe_boot_change(uint32_t boot){
  if(pending_||readback_||prepare_){
@@ -256,15 +265,16 @@ bool ModbusClient::next(uint32_t now,ModbusRequest&r){
  }
  else{
   bool found=false;
-  for(unsigned i=0;i<16;++i){
-   unsigned b=(cursor_+i)%16;
+  for(unsigned i=0;i<unsigned(PollBlock::Count);++i){
+   unsigned b=(cursor_+i)%unsigned(PollBlock::Count);
    if(b==13&&!pending_)continue;
    if(b==14&&!tank_active_&&!readback_)continue;
    if(b==15&&!rpm_active_&&!readback_)continue;
+   if(b==unsigned(PollBlock::Firmware)&&(!version_||!model_.boot_id||polls_[0].link!=LinkState::Fresh))continue;
    if(polls_[b].absent&&b!=0)continue;
    if(!polls_[b].due_now&&int32_t(now-polls_[b].due)<0)continue;
    active_block_=b;active_.address=MODBUS_POLLS[b].address;active_.count=MODBUS_POLLS[b].count;
-   cursor_=(b+1)%16;found=true;break;
+   cursor_=(b+1)%unsigned(PollBlock::Count);found=true;break;
   }
   if(!found)return false;
  }
@@ -329,7 +339,9 @@ void ModbusClient::process_result(uint32_t now,const uint16_t*w){
  if(queued_code_==Command::SessionClose){session_=0;outcome_.state=CommandState::Success;return;}
  if(queued_code_==Command::Nop){outcome_.state=CommandState::Success;return;}
  readback_=true;outcome_.state=CommandState::ReadingBack;
- for(auto&p:polls_){p.due_now=true;p.absent=false;}
+ for(unsigned b=0;b<unsigned(PollBlock::Count);++b){
+  polls_[b].due_now=true;if(b!=unsigned(PollBlock::Firmware))polls_[b].absent=false;
+ }
 }
 void ModbusClient::complete(uint32_t now,const ModbusResponse&r){
  if(!busy_||r.token!=active_.token||r.epoch!=active_.epoch)return;
@@ -338,6 +350,14 @@ void ModbusClient::complete(uint32_t now,const ModbusResponse&r){
  bool reachable=success||r.error==ResponseError::Exception;
  bool transient=r.error==ResponseError::Timeout||r.error==ResponseError::Crc||r.error==ResponseError::Frame||
   r.error==ResponseError::Exception&&r.exception==6;
+ if(!success&&(active_block_==int(PollBlock::Firmware)||active_block_==int(PollBlock::Metadata)))
+  model_.firmware.available=false;
+ if(active_block_==int(PollBlock::Firmware)&&r.error==ResponseError::Exception&&r.exception==2){
+  finish_poll(now,false,true);
+  polls_[active_block_].absent=true;polls_[active_block_].link=LinkState::Unavailable;
+  if(report_)report_("HALMET firmware metadata unsupported (optional block, exception 0x02)");
+  return;
+ }
  if(!success&&active_block_==-4){
   if(r.error==ResponseError::NotStarted){
    if(lost_write_)outcome_.state=CommandState::UnknownOutcome;
@@ -375,6 +395,7 @@ void ModbusClient::complete(uint32_t now,const ModbusResponse&r){
  uint32_t oldboot=model_.boot_id,oldcaps=model_.capabilities;
  const bool decoded=decode_modbus_block(b,r.words,r.count,now,model_,tank_);
  if(!decoded)++data_errors_;
+ if(b==PollBlock::Firmware&&!decoded&&report_)report_("invalid HALMET firmware metadata");
  if(b==PollBlock::Result&&decoded&&oldboot&&modbus_u32(r.words)&&modbus_u32(r.words)!=oldboot){
   observe_boot_change(modbus_u32(r.words));return;
  }
@@ -398,7 +419,9 @@ void ModbusClient::complete(uint32_t now,const ModbusResponse&r){
  }
  if(b==PollBlock::Metadata){
   version_=model_.halmet_status_valid;
-  if(oldcaps!=model_.capabilities)for(auto&p:polls_){p.absent=false;p.due_now=true;}
+  if(oldcaps!=model_.capabilities)for(unsigned i=0;i<unsigned(PollBlock::Count);++i){
+   if(i!=unsigned(PollBlock::Firmware))polls_[i].absent=false;polls_[i].due_now=true;
+  }
   if(oldboot&&oldboot!=model_.boot_id){
    observe_boot_change(model_.boot_id);polls_[0].link=LinkState::Fresh;
   }
@@ -434,6 +457,8 @@ AppModel ModbusClient::model()const{
  apply(m.depth_meters,PollBlock::Depth);apply(m.wave_height_m,PollBlock::Sea);apply(m.significant_wave_height_m,PollBlock::Sea);apply(m.wave_period_s,PollBlock::Sea);apply(m.roll_degrees,PollBlock::Sea);
  apply(m.rpm_factor,PollBlock::RpmMetadata);apply(m.raw_rpm,PollBlock::RpmMetadata);
  m.halmet_status_valid=m.halmet_status_valid&&polls_[0].link==LinkState::Fresh&&!down_;
+ m.firmware.available=m.firmware.available&&version_&&m.halmet_status_valid&&
+  polls_[unsigned(PollBlock::Firmware)].link==LinkState::Fresh&&!down_;
  m.n2k_status_valid=m.n2k_status_valid&&polls_[0].link==LinkState::Fresh&&!down_;
  m.utc_time_valid=m.utc_time_valid&&polls_[2].link==LinkState::Fresh&&!down_;
  m.local_utc_offset_valid=m.local_utc_offset_valid&&polls_[2].link==LinkState::Fresh&&!down_;

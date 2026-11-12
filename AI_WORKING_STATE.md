@@ -4,7 +4,26 @@
 
 Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Komplett-Neuerzeugung ohne ausdrückliche Freigabe.
 
-## Software-Freeze Modbus V2.0 (2026-11-08)
+## Hardware-Meilenstein / Freeze 2026-11-12
+
+- Nutzerbestätigte Hardwareabnahme: DISPLAY-Firmware v1.0.0 wird korrekt angezeigt.
+- AUTO nach 3 Minuten: HOME-Vollansicht mit eingeklappter linker Leiste,
+  danach Backlight vollständig AUS. Erster Wake-Touch stellt nur die Anzeige
+  wieder her und löst keine UI-Aktion aus.
+- WLAN/Bluetooth/BLE werden nicht gestartet.
+- HALMET-Firmware v1.0.0 wird real über Modbus RTU / RS-485 angezeigt;
+  die reale Verbindung funktioniert. DISPLAY- und HALMET-Firmwareversion
+  werden getrennt angezeigt; Modbus-Protokollversion und HALMET-Boot-ID
+  bleiben eigenständige Diagnoseinformationen.
+- Einziger Metadatenvertrag:
+  [HALMET DISPLAY_INTERFACE.md](../HALMET/SV_MALE_HALMET/docs/project/DISPLAY_INTERFACE.md).
+- Beide Firmwareversionen bleiben v1.0.0; getrennte Repositories.
+  Dieser Freeze dokumentiert die Nutzerabnahme ohne erneute Tests, Builds,
+  Flash oder Push und bestätigt keine weiteren Sensor-/Alarmfunktionen.
+  Er ersetzt insbesondere die ältere AUTO-Dimm-/Touch-Baseline und Aussagen
+  zur noch nicht bestätigten realen HALMET-Verbindung.
+
+## Historischer Software-Freeze Modbus V2.0 (2026-11-08)
 
 - Modbus-V2.0-Master und REALDATA-Anbindung einschließlich Befehls-/Kalibrierpfaden implementiert; SIMULATION bleibt getrennt verfügbar.
 - DISPLAY: 38/38 Modbus-Tests und 15/15 Regressionstests bestanden; REALDATA `waveshare_7b` und `waveshare_7b_simulation` Build SUCCESS.
@@ -15,9 +34,9 @@ Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Kom
 - Hardware-TODOs bleiben offen, insbesondere PE-Herstellerklärung, Sensorpegel/Polarität, reale Tankgeber und N2K-Quellen. PE nicht mit HALMET TTL-GND verbinden.
 - Hardwarebestätigter UI-/Backlight-Anker bleibt `0647158`; dessen TESTDATEN-Abnahme bestätigt keine reale HALMET-Datenübertragung. Dieser Freeze sichert Software, keine Hardwareabnahme.
 
-## Aktueller hardwarebestätigter Stand
+## Historischer hardwarebestätigter Stand bis 2026-11-07
 
-Maßgeblich ist der hardwarebestätigte Seegangs-/Backlight-Meilenstein vom 2026-11-07 am Ende dieser Datei. Er ersetzt insbesondere den früheren 30-s-AUTO-OFF-Teststand; ältere Meilensteine bleiben historische Nachweise.
+Für Seegang gilt der hardwarebestätigte Meilenstein vom 2026-11-07 am Ende dieser Datei; für AUTO-Off, Wake und Firmwarediagnose hat der Freeze 2026-11-12 oben Vorrang. Ältere Meilensteine bleiben historische Nachweise.
 
 - Projekt: Waveshare ESP32-S3-Touch-LCD-7B, 1024 × 600, LVGL 9.2.2.
 - Display, Touch, Upload, USB-UART und LVGL funktionieren auf echter Hardware.

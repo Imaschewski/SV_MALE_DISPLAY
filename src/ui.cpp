@@ -13,6 +13,7 @@
 #include "solar_times.h"
 #include "data_source.h"
 #include "moon_phase.h"
+#include "firmware_diagnostics.h"
 
 extern "C" {
 LV_FONT_DECLARE(sv_latin_18);
@@ -229,17 +230,19 @@ static double motor_hours_value();
     static lv_obj_t *alarmBody = nullptr;
     static lv_obj_t *settingsBody = nullptr;
     static lv_obj_t *diagnosticsL = nullptr;
+    static lv_obj_t *firmwareDiagnosticsL = nullptr;
     static void diagnostics_refresh()
     {
-        if (simulation_enabled() || !diagnosticsL) return;
-        char text[200];
-        char state[12];
-        if(m.diagnostic_valid)snprintf(state,sizeof(state),"%u",m.communication_state);
-        else snprintf(state,sizeof(state),"--");
-        snprintf(text,sizeof(text),"HALMET: %s\nNMEA 2000: %s\nGPS: %s\nV2.0 BOOT %lu / STATUS %s / DATENFEHLER %lu",
-                 m.halmet?"ONLINE":"OFFLINE",m.n2k?"ONLINE":"OFFLINE",m.gps?"VERFÜGBAR":"NICHT VERFÜGBAR",
-                 static_cast<unsigned long>(m.boot_id),state,static_cast<unsigned long>(m.data_errors));
-        lv_label_set_text(diagnosticsL,text);
+        if (!diagnosticsL || !firmwareDiagnosticsL) return;
+        char text[400];
+        if (!simulation_enabled())
+        {
+            snprintf(text,sizeof(text),"HALMET: %s\nNMEA 2000: %s\nGPS: %s",
+                     m.halmet?"ONLINE":"OFFLINE",m.n2k?"ONLINE":"OFFLINE",m.gps?"VERFÜGBAR":"NICHT VERFÜGBAR");
+            lv_label_set_text(diagnosticsL,text);
+        }
+        format_firmware_diagnostics(m,text,sizeof(text));
+        lv_label_set_text(firmwareDiagnosticsL,text);
     }
     static lv_obj_t *navButtons[NAV_ITEMS] = {
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
@@ -544,6 +547,7 @@ static double motor_hours_value();
         alarmBody = nullptr;
         settingsBody = nullptr;
         diagnosticsL = nullptr;
+        firmwareDiagnosticsL = nullptr;
         lv_obj_clean(mainc);
         const int left = menu_open ? CONTENT_X : 0;
         const int right = show_right
@@ -3361,12 +3365,13 @@ static double motor_hours_value();
     }    static void settings_tab(lv_event_t *event)    {
         calibration_leave();
         diagnosticsL=nullptr;
+        firmwareDiagnosticsL=nullptr;
         int selected = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
         update_settings_tab_selection(selected);
         const char *content[] = {
             nullptr,
             nullptr,
-            "HALMET: OFFLINE\nNMEA 2000: OFFLINE\nGPS: NICHT VERFÜGBAR\nVERSIONEN / FEHLERZÄHLER"};
+            "HALMET: OFFLINE\nNMEA 2000: OFFLINE\nGPS: NICHT VERFÜGBAR"};
         lv_obj_clean(settingsBody);
         for (int i = 0; i < 3; ++i)
             backlightModeButtons[i] = nullptr;
@@ -3387,6 +3392,9 @@ static double motor_hours_value();
         diagnosticsL=txt;
         lv_obj_set_style_text_line_space(txt, 12, LV_PART_MAIN);
         lv_obj_set_pos(txt, 24, 24);
+        firmwareDiagnosticsL=mklabel(settingsBody, "", &lv_font_montserrat_18);
+        lv_obj_set_style_text_line_space(firmwareDiagnosticsL, 2, LV_PART_MAIN);
+        lv_obj_set_pos(firmwareDiagnosticsL, 24, 140);
         diagnostics_refresh();
     }
 
@@ -3728,7 +3736,10 @@ static double motor_hours_value();
 
     void ui_tick()
     {
-        backlight_tick();
+        backlight_tick([]() {
+            show_page(PAGE_HOME);
+            set_menu_visible(false);
+        });
         update_home_gps();
         update_auto_theme();
     }

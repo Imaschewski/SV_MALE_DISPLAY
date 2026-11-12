@@ -3,9 +3,9 @@
 #include <stddef.h>
 
 namespace svmale {
-enum class PollBlock:uint8_t{Metadata,Navigation,Utc,Rpm,Hours,Diesel,Water,Alarms,Wind,Diagnostic,Sea,Outside,Depth,Result,Tank,RpmMetadata,Count};
+enum class PollBlock:uint8_t{Metadata,Navigation,Utc,Rpm,Hours,Diesel,Water,Alarms,Wind,Diagnostic,Sea,Outside,Depth,Result,Tank,RpmMetadata,Firmware,Count};
 struct PollDefinition{uint16_t address,count;uint32_t interval,capabilities;};
-extern const PollDefinition MODBUS_POLLS[16];
+extern const PollDefinition MODBUS_POLLS[unsigned(PollBlock::Count)];
 enum class Command:uint16_t{Nop=0,AlarmAck=1,SessionOpen=2,SessionClose=3,RpmFactor=0x101,RpmReference=0x102,Hours=0x103,DieselBegin=0x201,DieselCapture=0x202,DieselRepeat=0x203,DieselCommit=0x204,DieselAbort=0x205,WaterBegin=0x301,WaterCapture=0x302,WaterRepeat=0x303,WaterCommit=0x304,WaterAbort=0x305};
 enum class CommandState:uint8_t{Idle,Preparing,Pending,ReadingBack,Success,Rejected,UnknownOutcome,BootChanged,Unavailable};
 struct CommandResult{CommandState state=CommandState::Idle;uint8_t exception=0;Command code=Command::Nop;uint16_t result=0,detail=0;uint32_t value=0,revision=0;};
@@ -53,7 +53,7 @@ public:
  uint32_t data_errors()const{return data_errors_;}
 private:
  struct PollState{uint32_t due=0;uint8_t failures=0;LinkState link=LinkState::Unavailable;bool seen=false,absent=false,due_now=true;};
- PollState polls_[16];
+ PollState polls_[unsigned(PollBlock::Count)];
  AppModel model_;
  TankMetadata tank_;
  ModbusRequest active_,command_request_;

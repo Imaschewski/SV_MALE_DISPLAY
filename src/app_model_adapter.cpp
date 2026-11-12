@@ -21,6 +21,7 @@ void coordinate(float v,bool lon,char*out,size_t n){
 }
 void adapt_real_app_model(const AppModel&a,uint32_t now,Model&m){
  m=Model{};m.synthetic_data=false;
+ m.firmware=a.firmware;m.protocol_major=a.protocol_major;m.protocol_minor=a.protocol_minor;
  m.boot_id=a.boot_id;m.modbus_uptime_s=a.modbus_uptime_s;
  m.data_errors=a.data_errors;m.communication_state=a.communication_state;
  m.diagnostic_valid=a.diagnostic_valid;
