@@ -142,7 +142,7 @@ struct Model{
 	uint32_t rpm_revision=0;
 	float diesel_capacity=NAN,fresh_capacity=NAN;
 	uint16_t diesel_configuration_flags=0,fresh_configuration_flags=0;
-	bool real_alarm_cached=false,alarm_ack_enabled=false;
+	bool real_alarm_cached=false,alarm_ack_enabled=false,alarm_horn_acknowledged=false;
 	int16_t local_utc_offset_minutes=0;
 	bool local_utc_offset_valid=false;
 	int64_t local_timestamp_ms=0;

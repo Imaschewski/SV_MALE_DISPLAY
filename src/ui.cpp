@@ -2192,7 +2192,6 @@ static double motor_hours_value();
         graph_refresh();
     }
 
-    static const char *alarm_text(int i);
     static int alarmTabSelected = 0;
     static lv_obj_t *alarmTabs[2] = {nullptr, nullptr};
 
@@ -2224,10 +2223,11 @@ static double motor_hours_value();
         {
             if (!(m.active & (1 << i)))
                 continue;
-            const bool acknowledged = m.muted & (1 << i);
-            lv_obj_t *name = mklabel(alarmBody, alarm_text(i), &lv_font_montserrat_24,
+            const bool acknowledged = m.alarm_status_valid && (m.muted & (1 << i));
+            lv_obj_t *name = mklabel(alarmBody, alarm_display_text(m, static_cast<Alarm>(i)), &lv_font_montserrat_24,
                                      acknowledged ? COLOR_MUTED : COLOR_TEXT);
             lv_obj_set_pos(name, 24, 24 + row * 64);
+            lv_obj_set_width(name, 592);
             lv_obj_t *state = mklabel(alarmBody, !m.alarm_status_valid ? "VERALTET" : acknowledged ? "QUITTIERT" : "AKTIV", &lv_font_montserrat_24,
                                       acknowledged ? COLOR_MUTED : COLOR_TEXT);
             lv_obj_set_pos(state, 640, 24 + row * 64);
@@ -3613,22 +3613,6 @@ static double motor_hours_value();
             Serial.println("ALARM ACK TRANSPORT unavailable");
     }
 
-    static const char *alarm_text(int i)
-    {
-        static const char *text[] = {
-            "FEUER IM MOTORRAUM!",
-            "MOTORÖLDRUCK ZU NIEDRIG!",
-            "ABGAS ZU HEISS!",
-            "MOTOR ZU HEISS!",
-            "WASSER IN DER BILGE!"};
-        return text[i];
-    }
-
-    static uint32_t alarm_color(int i)
-    {
-        return i == 4 ? 0x087CC4 : (i == 1 ? 0xE69F00 : 0xC62828);
-    }
-
     static void alarm_refresh()
     {
         const bool valid = m.alarm_status_valid;
@@ -3640,13 +3624,15 @@ static double motor_hours_value();
         static bool known = false;
         static bool last_valid = false;
         static bool last_ack_enabled = false;
+        static bool last_horn_acknowledged = false;
         static uint8_t last_active = 0, last_muted = 0;
         if (known && valid == last_valid && active == last_active && m.muted == last_muted &&
-            m.alarm_ack_enabled == last_ack_enabled)
+            m.alarm_ack_enabled == last_ack_enabled && m.alarm_horn_acknowledged == last_horn_acknowledged)
             return;
         known = true;
         last_valid = valid;
         last_ack_enabled = m.alarm_ack_enabled;
+        last_horn_acknowledged = m.alarm_horn_acknowledged;
         last_active = active;
         last_muted = m.muted;
 
@@ -3669,22 +3655,26 @@ static double motor_hours_value();
 
         lv_obj_clear_flag(alarmc, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clean(alarmc);
-        lv_obj_set_style_bg_color(alarmc, lv_color_hex(alarm_color(front)), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(alarmc, lv_color_hex(alarm_display_color(static_cast<Alarm>(front))), LV_PART_MAIN);
         theme_locked_day = true;
-        lv_obj_t *txt = mklabel(alarmc, alarm_text(front), &lv_font_montserrat_48);
-        lv_obj_set_style_text_align(txt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_center(txt);
-        if (more > 0)
+        int row = 0;
+        for (int i = 0; i < 5; ++i)
         {
-            char more_text[32];
-            if (active == ((1U << static_cast<uint8_t>(Alarm::Fire)) | (1U << static_cast<uint8_t>(Alarm::Bilge))))
-                snprintf(more_text, sizeof(more_text), "+ BILGE");
+            if (!(active & (1 << i)))
+                continue;
+            lv_obj_t *txt = mklabel(alarmc, alarm_display_text(m, static_cast<Alarm>(i)),
+                                    more ? &lv_font_montserrat_24 : &lv_font_montserrat_48);
+            lv_obj_set_style_text_align(txt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+            if (more)
+            {
+                lv_obj_set_width(txt, W - 48);
+                lv_obj_set_pos(txt, 24, 40 + row * 68);
+            }
             else
-                snprintf(more_text, sizeof(more_text), more == 1 ? "+1 WEITERER ALARM" : "+%d WEITERE ALARME", more);
-            lv_obj_t *extra = mklabel(alarmc, more_text, &lv_font_montserrat_32);
-            lv_obj_align(extra, LV_ALIGN_CENTER, 0, 80);
+                lv_obj_center(txt);
+            ++row;
         }
-        auto button=mkbutton(alarmc, valid?"HORN QUITTIEREN":"VERALTET - QUITTIERUNG GESPERRT", 260, 420, 504, 100, ack);
+        auto button=mkbutton(alarmc, alarm_ack_button_text(m), 260, 420, 504, 100, ack);
         if (!simulation_enabled() && !m.alarm_ack_enabled) lv_obj_add_state(button,LV_STATE_DISABLED);
         theme_locked_day = false;
     }

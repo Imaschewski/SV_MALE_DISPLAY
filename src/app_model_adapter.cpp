@@ -52,6 +52,8 @@ void adapt_real_app_model(const AppModel&a,uint32_t now,Model&m){
  m.alarm_status_valid=a.alarm_status_valid;m.real_alarm_cached=a.real_alarm_cached;
  m.active=a.real_alarm_cached?a.alarm_active_mask:0;m.muted=a.real_alarm_cached?a.alarm_acknowledged_mask:0;
  m.alarm_ack_enabled=a.alarm_status_valid&&(a.alarm_flags&16)&&(a.alarm_active_mask&a.alarm_acknowledgeable_mask&~a.alarm_acknowledged_mask);
+ m.alarm_horn_acknowledged=a.alarm_status_valid&&a.alarm_active_mask&&
+  !(a.alarm_active_mask&a.alarm_acknowledgeable_mask&~a.alarm_acknowledged_mask);
  m.depth_validity=a.depth_meters.metadata().link==LinkState::Stale?ValueValidity::Stale:a.depth_meters.metadata().validity;
  m.tws_validity=a.wind_speed_knots.metadata().link==LinkState::Stale?ValueValidity::Stale:a.wind_speed_knots.metadata().validity;
  m.twd_validity=a.true_wind_direction_degrees.metadata().link==LinkState::Stale?ValueValidity::Stale:a.true_wind_direction_degrees.metadata().validity;

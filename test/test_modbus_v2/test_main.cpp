@@ -4,6 +4,7 @@
 #include "meteo_history.h"
 #include "modbus_transport.h"
 #include "firmware_diagnostics.h"
+#include "ui.h"
 #include <cstring>
 #include <cmath>
 using namespace svmale;
@@ -647,8 +648,159 @@ void optional_firmware_legacy_exception_and_rediscovery(){
  c.transport_unavailable();now+=1000;auto probe=next(c,now);TEST_ASSERT_EQUAL(0x93,probe.address);c.complete(now,response(probe));
  fw=seek(c,0xd0,now);c.complete(now,response(fw));TEST_ASSERT_TRUE(c.model().firmware.available);
 }
+void successful_alarm_ack_prioritizes_authoritative_readback(){
+ ModbusClient c;c.begin(0,persist);uint32_t now=0;
+ auto alarm=seek(c,0x70,now);auto active=response(alarm);
+ active.words[1]=16;active.words[5]=23;active.words[10]=16;c.complete(now,active);
+ auto write=accept_open(c,now,Command::AlarmAck,16);
+ TEST_ASSERT_EQUAL(16,write.function);TEST_ASSERT_EQUAL(1,write.words[1]);
+ c.complete(now,response(write));
+ TEST_ASSERT_EQUAL_UINT32(0,c.model().alarm_acknowledged_mask);
+ auto query=seek(c,0x100,now);c.complete(now,terminal(write,query,1,16));
+ TEST_ASSERT_EQUAL(int(CommandState::ReadingBack),int(c.command().state));
+ TEST_ASSERT_EQUAL_UINT32(0,c.model().alarm_acknowledged_mask);
+ Model ui;adapt_real_app_model(c.model(),now,ui);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+ auto readback=next(c,now);
+ TEST_ASSERT_EQUAL(4,readback.function);TEST_ASSERT_EQUAL(0x70,readback.address);TEST_ASSERT_EQUAL(11,readback.count);
+ auto acknowledged=response(readback);acknowledged.words[1]=16;acknowledged.words[3]=16;
+ acknowledged.words[5]=19;acknowledged.words[10]=16;c.complete(now,acknowledged);
+ TEST_ASSERT_EQUAL(int(CommandState::Success),int(c.command().state));
+ adapt_real_app_model(c.model(),now,ui);
+ TEST_ASSERT_EQUAL(16,ui.active);TEST_ASSERT_EQUAL(16,ui.muted);
+ TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ auto normal=next(c,now);TEST_ASSERT_EQUAL(0xd0,normal.address);
+}
+void alarm_ack_display_state_transitions_and_partial_ack(){
+ AppModel m;TankMetadata t;Model ui;
+ uint16_t w[11]={0,16,0,0,1,23,0,0,0,0,16};
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,1,m,t));
+ adapt_real_app_model(m,1,ui);
+ TEST_ASSERT_TRUE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+ w[3]=16;w[5]=19;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,2,m,t));
+ adapt_real_app_model(m,2,ui);
+ TEST_ASSERT_EQUAL(16,ui.active);TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ w[1]=w[10]=17;w[4]=2;w[5]=23;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,3,m,t));
+ adapt_real_app_model(m,3,ui);
+ TEST_ASSERT_EQUAL(17,ui.active);TEST_ASSERT_EQUAL(16,ui.muted);
+ TEST_ASSERT_TRUE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+ w[10]=16;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,4,m,t));
+ adapt_real_app_model(m,4,ui);
+ TEST_ASSERT_EQUAL(17,ui.active);TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ w[10]=17;w[5]=7;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,5,m,t));
+ adapt_real_app_model(m,5,ui);
+ TEST_ASSERT_FALSE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+}
+void invalid_alarm_status_never_displays_acknowledged(){
+ AppModel m;TankMetadata t;Model ui;
+ uint16_t w[11]={0,16,0,16,1,19,0,0,0,0,16};
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,1,m,t));
+ adapt_real_app_model(m,1,ui);TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);
+ for(uint16_t quality=1;quality<=3;++quality){
+  w[6]=quality;
+  TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,quality+1,m,t));
+  adapt_real_app_model(m,quality+1,ui);
+  TEST_ASSERT_EQUAL(16,ui.active);TEST_ASSERT_EQUAL(16,ui.muted);
+  TEST_ASSERT_FALSE(ui.alarm_status_valid);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ }
+ w[1]=w[3]=w[10]=0;w[5]=17;w[6]=0;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,5,m,t));
+ adapt_real_app_model(m,5,ui);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+}
+void individual_alarm_texts_follow_authoritative_bits(){
+ const char* const active[]={"FEUER IM MOTORRAUM!","MOTORÖLDRUCK ZU NIEDRIG!","ABGAS ZU HEISS!","MOTOR ZU HEISS!","WASSER IN DER BILGE!"};
+ const char* const acknowledged[]={"FEUER QUITTIERT","MOTORÖLDRUCKALARM QUITTIERT","ABGASTEMPERATUR WARNUNG QUITTIERT","ÜBERTEMPERATUR QUITTIERT","BILGENALARM QUITTIERT"};
+ const uint32_t colors[]={0xC62828,0xE69F00,0xC62828,0xC62828,0x087CC4};
+ for(unsigned i=0;i<5;++i){
+  AppModel m;TankMetadata t;Model ui;const uint16_t bit=1u<<i;
+  uint16_t w[11]={0,bit,0,0,1,23,0,0,0,0,bit};
+  TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,1,m,t));
+  adapt_real_app_model(m,1,ui);
+  TEST_ASSERT_EQUAL_STRING(active[i],alarm_display_text(ui,static_cast<Alarm>(i)));
+  TEST_ASSERT_EQUAL_STRING("HORN QUITTIEREN",alarm_ack_button_text(ui));
+  TEST_ASSERT_EQUAL_HEX32(colors[i],alarm_display_color(static_cast<Alarm>(i)));
+  TEST_ASSERT_TRUE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+  w[3]=bit;w[5]=19;
+  TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,2,m,t));
+  adapt_real_app_model(m,2,ui);
+  TEST_ASSERT_EQUAL_STRING(active[i],alarm_display_text(ui,static_cast<Alarm>(i)));
+  TEST_ASSERT_EQUAL_STRING(acknowledged[i],alarm_ack_button_text(ui));
+  TEST_ASSERT_EQUAL_HEX32(colors[i],alarm_display_color(static_cast<Alarm>(i)));
+  TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+  for(uint16_t quality=1;quality<=3;++quality){
+   w[6]=quality;
+   TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,3,m,t));
+   adapt_real_app_model(m,3,ui);
+   TEST_ASSERT_EQUAL(bit,ui.active);TEST_ASSERT_EQUAL(bit,ui.muted);
+   TEST_ASSERT_EQUAL_STRING(active[i],alarm_display_text(ui,static_cast<Alarm>(i)));
+   TEST_ASSERT_EQUAL_STRING("VERALTET - QUITTIERUNG GESPERRT",alarm_ack_button_text(ui));
+   TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+  }
+  w[6]=0;
+  TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,4,m,t));
+  adapt_real_app_model(m,4,ui);
+  TEST_ASSERT_EQUAL_STRING(active[i],alarm_display_text(ui,static_cast<Alarm>(i)));
+  TEST_ASSERT_EQUAL_STRING(acknowledged[i],alarm_ack_button_text(ui));
+  w[1]=w[3]=w[10]=0;w[5]=17;
+  TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,5,m,t));
+  adapt_real_app_model(m,5,ui);
+  TEST_ASSERT_NULL(alarm_display_text(ui,static_cast<Alarm>(i)));
+  TEST_ASSERT_EQUAL_STRING("HORN QUITTIEREN",alarm_ack_button_text(ui));
+ }
+}
+void multiple_alarm_texts_remain_independent(){
+ AppModel m;TankMetadata t;Model ui;
+ uint16_t w[11]={0,17,0,16,2,23,0,0,0,0,17};
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,1,m,t));
+ adapt_real_app_model(m,1,ui);
+ TEST_ASSERT_EQUAL_STRING("WASSER IN DER BILGE!",alarm_display_text(ui,Alarm::Bilge));
+ TEST_ASSERT_EQUAL_STRING("FEUER IM MOTORRAUM!",alarm_display_text(ui,Alarm::Fire));
+ TEST_ASSERT_EQUAL_STRING("HORN QUITTIEREN",alarm_ack_button_text(ui));
+ TEST_ASSERT_TRUE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+ w[3]=17;w[5]=19;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,2,m,t));
+ adapt_real_app_model(m,2,ui);
+ TEST_ASSERT_EQUAL_STRING("WASSER IN DER BILGE!",alarm_display_text(ui,Alarm::Bilge));
+ TEST_ASSERT_EQUAL_STRING("FEUER IM MOTORRAUM!",alarm_display_text(ui,Alarm::Fire));
+ TEST_ASSERT_EQUAL_STRING("HORN QUITTIERT",alarm_ack_button_text(ui));
+ TEST_ASSERT_TRUE(ui.alarm_horn_acknowledged);TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ w[1]=w[10]=21;w[4]=3;w[5]=23;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,3,m,t));
+ adapt_real_app_model(m,3,ui);
+ TEST_ASSERT_EQUAL_STRING("WASSER IN DER BILGE!",alarm_display_text(ui,Alarm::Bilge));
+ TEST_ASSERT_EQUAL_STRING("FEUER IM MOTORRAUM!",alarm_display_text(ui,Alarm::Fire));
+ TEST_ASSERT_EQUAL_STRING("ABGAS ZU HEISS!",alarm_display_text(ui,Alarm::Exhaust));
+ TEST_ASSERT_EQUAL_STRING("HORN QUITTIEREN",alarm_ack_button_text(ui));
+ TEST_ASSERT_TRUE(ui.alarm_ack_enabled);TEST_ASSERT_FALSE(ui.alarm_horn_acknowledged);
+ w[1]=w[10]=20;w[3]=16;w[4]=4;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,4,m,t));
+ adapt_real_app_model(m,4,ui);
+ TEST_ASSERT_NULL(alarm_display_text(ui,Alarm::Fire));
+ TEST_ASSERT_EQUAL_STRING("WASSER IN DER BILGE!",alarm_display_text(ui,Alarm::Bilge));
+ TEST_ASSERT_EQUAL_STRING("ABGAS ZU HEISS!",alarm_display_text(ui,Alarm::Exhaust));
+ w[1]=w[10]=31;w[5]=23;w[4]=5;
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,5,m,t));
+ adapt_real_app_model(m,5,ui);
+ for(unsigned i=0;i<5;++i)TEST_ASSERT_NOT_NULL(alarm_display_text(ui,static_cast<Alarm>(i)));
+}
+void single_alarm_ack_text_requires_confirmed_acknowledged_bit(){
+ AppModel m;TankMetadata t;Model ui;
+ uint16_t w[11]={0,16,0,0,1,23,0,0,0,0,0};
+ TEST_ASSERT_TRUE(decode_modbus_block(PollBlock::Alarms,w,11,1,m,t));
+ adapt_real_app_model(m,1,ui);
+ TEST_ASSERT_FALSE(ui.alarm_ack_enabled);
+ TEST_ASSERT_EQUAL_STRING("WASSER IN DER BILGE!",alarm_display_text(ui,Alarm::Bilge));
+ TEST_ASSERT_EQUAL_STRING("HORN QUITTIEREN",alarm_ack_button_text(ui));
+}
 int main(){
  UNITY_BEGIN();
+ RUN_TEST(single_alarm_ack_text_requires_confirmed_acknowledged_bit);
+ RUN_TEST(individual_alarm_texts_follow_authoritative_bits);RUN_TEST(multiple_alarm_texts_remain_independent);
+ RUN_TEST(successful_alarm_ack_prioritizes_authoritative_readback);
+ RUN_TEST(alarm_ack_display_state_transitions_and_partial_ack);RUN_TEST(invalid_alarm_status_never_displays_acknowledged);
  RUN_TEST(independent_firmware_protocol_boot_and_local_build);RUN_TEST(firmware_unknown_hash_and_invalid_metadata);
  RUN_TEST(firmware_unavailable_on_failure_reboot_and_simulation);RUN_TEST(optional_firmware_legacy_exception_and_rediscovery);
  RUN_TEST(words_and_ages);RUN_TEST(decoder_quality_and_zero);RUN_TEST(navigation_signed_and_utc);

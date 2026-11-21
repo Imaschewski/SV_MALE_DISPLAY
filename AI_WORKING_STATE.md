@@ -4,6 +4,41 @@
 
 Vor jeder weiteren Änderung vollständig lesen. Keine neue Architektur oder Komplett-Neuerzeugung ohne ausdrückliche Freigabe.
 
+## Clean Freeze / Hardware-Meilenstein 2026-11-21
+
+- Nutzerbestätigter Stand; dieser Abschnitt hat Vorrang vor widersprechenden
+  älteren Angaben. Git-Ausgangsanker: `c92fd91` (Firmwarediagnose/HOME/AUTO-Off).
+- HALMET ↔ DISPLAY: Modbus RTU / RS-485 real bestätigt; DISPLAY Master/Client,
+  HALMET Slave/Server Adresse 1, 19200 Baud, 8E1. HALMET-Erkennung funktioniert.
+- Reale BME280-Temperatur, -Luftfeuchtigkeit und -Luftdruck von HALMET sind
+  am DISPLAY sichtbar. Alleinige Quelle ist der lokale HALMET-BME280;
+  HALMET gibt die Werte zusätzlich auf NMEA 2000 aus.
+- Getrennte Firmwarediagnose DISPLAY/HALMET v1.0.0 hardwarebestätigt;
+  Protokollversion und Boot-ID bleiben eigenständige Informationen.
+- AUTO-Off nach 3 Minuten vollständig AUS, zuvor HOME mit eingeklappter
+  linker Leiste; erster Wake-Touch weckt nur und löst keine UI-Aktion aus.
+  Hardwarebestätigt; WLAN und Bluetooth/BLE werden nicht gestartet.
+- Bilgenalarm über HALMET → Modbus → DISPLAY real hardwarebestätigt.
+  HALMET-Quittiertaster, GPIO13 / FR120N-Tasterbeleuchtung und
+  GPIO14 / FR120N-Summer ebenfalls real bestätigt. Mehrfachalarmbackend
+  vorhanden; Rauch und andere nur simulativ geprüfte Alarmwege sind
+  ausdrücklich NICHT real hardwareverifiziert.
+- Aktiver Alarm und Hornquittierung sind getrennte Zustände: ACK beendet
+  keinen aktiven Alarm, er bleibt sichtbar. Neue Alarme nach Quittierung
+  sind wieder unquittiert; Mehrfachalarm bleibt erhalten.
+- Nutzer hat die bestehenden funktionalen Alarm-ACK-/UI-Änderungen für
+  diesen Freeze ausdrücklich hardwarebestätigt: konkrete Quittierungstexte,
+  vollständige Mehrfachalarm-Zeilen und priorisierte autoritative
+  HALMET-ACK-Rücklesung. Keine lokale Fake-Quittierung.
+- Sporadischer Schwarzbildfehler: **OFFEN / SICHERHEITSKRITISCH /
+  NOCH NICHT URSÄCHLICH GEKLÄRT**. Keine Behauptung einer Behebung.
+  Temporäre Serial-/IO2-/LVGL-Diagnose einschließlich Diagnose-Task und
+  Diagnose-Ringspeicher ist keine Produktivfunktion und bleibt uncommittet;
+  Diagnoseanteile werden auch in gemischten Dateien nicht mitgesichert.
+- Nur Dokumentationsabgleich und getrennte Freeze-Commits bestätigter
+  Produktivanteile; keine neuen Codeänderungen, Builds, Tests, Uploads,
+  Flashs oder Pushes. Bestehende Arbeitskopien bleiben vollständig erhalten.
+
 ## Hardware-Meilenstein / Freeze 2026-11-12
 
 - Nutzerbestätigte Hardwareabnahme: DISPLAY-Firmware v1.0.0 wird korrekt angezeigt.
@@ -103,8 +138,12 @@ Für visuelle UI-Änderungen jeweils getrennt: vorhandene HOME-Koordinaten direk
 
 ## Aktueller Git-Anker
 
-- Hardwarebestätigter Stand: Seegang / Umgebung / Roll / Backlight, Meilenstein 2026-11-07.
-- Zugehörige Commit-Nachricht: `feat: finalize sea state UI and backlight behavior`; der Commit-Hash ist in der Git-Historie zu finden.
+- Jüngster bereits committeter Hardwareanker: `c92fd91`,
+  `feat: add firmware diagnostics and home auto-off`, Meilenstein 2026-11-12.
+- Neuere bestätigte Alarm-/Hardwareintegration wird mit dem Clean Freeze
+  2026-11-21 oben dokumentiert und ohne temporäre Schwarzbilddiagnose gesichert.
+- `0647158`, `feat: finalize sea state UI and backlight behavior`,
+  bleibt der frühere bestätigte Seegang-/Umgebung-/Roll-Anker.
 - Git-Ausgangspunkt dieser Iterationen: `6eca077`; vorheriger hardwarebestätigter Checkpoint: `0cd89bf`.
 - `7d1702e` (`Update HOME layout and N2K coordinate display`) bleibt ein früherer hardwarebestätigter HOME-Anker, nicht die aktuelle Gesamtbasis.
 - `3f22ebc` bleibt als früherer, supersedierter Git-Anker in der Historie erhalten.

@@ -263,6 +263,9 @@ bool ModbusClient::next(uint32_t now,ModbusRequest&r){
  else if(pending_&&command_request_.token==0&&!lost_write_){
   active_=command_request_;command_request_.token=1;active_block_=-4;
  }
+ else if(readback_&&queued_code_==Command::AlarmAck&&polls_[unsigned(PollBlock::Alarms)].due_now){
+  active_block_=int(PollBlock::Alarms);active_.address=MODBUS_POLLS[active_block_].address;active_.count=MODBUS_POLLS[active_block_].count;
+ }
  else{
   bool found=false;
   for(unsigned i=0;i<unsigned(PollBlock::Count);++i){
